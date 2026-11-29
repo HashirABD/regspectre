@@ -3,6 +3,7 @@ __pycache__/
 node_modules/
 sim_build/
 results.xml
+.coverage
 *.pyc
 .kiro/specs/*/tasks.meta.json
 tests/.sim.lock

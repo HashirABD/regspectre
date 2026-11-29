@@ -1,29 +1,22 @@
 """Register map for the UART co verification core.
 
 Single source of register and bit metadata for the parser, intended model,
-detector, and report writer.
+detector, and report writer. The schema is read from rtl/uart_ctrl.rdl by
+engine/rdl_parser.py. The names and the REGISTERS shape are the same as before.
 """
 
-ISR_ADDR = 0x40001004
-RDR_ADDR = 0x40001008
+from pathlib import Path
 
-REGISTERS = {
-    "UART_ISR": {
-        "addr": ISR_ADDR,
-        "width": 4,
-        "bits": {
-            0: ("TX_DONE", "W1C"),
-            1: ("RX_READY", "RO"),
-            2: ("PARITY_ERR", "W1C"),
-            3: ("OVERRUN_ERR", "W1C"),
-        },
-    },
-    "UART_RDR": {
-        "addr": RDR_ADDR,
-        "width": 8,
-        "bits": {i: (f"RDR[{i}]", "RTC") for i in range(8)},
-    },
-}
+from engine.rdl_parser import load_rdl_file
+
+UART_BASE_ADDR = 0x40001000
+
+RDL_PATH = Path(__file__).resolve().parents[1] / "rtl" / "uart_ctrl.rdl"
+
+REGISTERS = load_rdl_file(RDL_PATH, base_addr=UART_BASE_ADDR)
+
+ISR_ADDR = REGISTERS["UART_ISR"]["addr"]
+RDR_ADDR = REGISTERS["UART_RDR"]["addr"]
 
 
 def addr_to_name(addr):
@@ -44,5 +37,5 @@ def bit_name_to_index(reg_name, bit_name):
 
 
 def bit_type(reg_name, bit_index):
-    """Query the type of a bit (W1C, RO, or RTC) by register name and index."""
+    """Query the type of a bit (W1C, RO, RTC, RW, WO, or RSVD) by register name and index."""
     return REGISTERS[reg_name]["bits"][bit_index][1]

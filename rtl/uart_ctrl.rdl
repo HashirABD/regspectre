@@ -1,0 +1,40 @@
+// UART controller register map, SystemRDL 2.0.
+// engine/rdl_parser.py reads this file and builds the REGISTERS schema in engine/regmap.py.
+// Register offsets are relative to the uart_ctrl base address (0x40001000 on the bus).
+// Bit names come from the field instance names. The name property is display text only.
+addrmap uart_ctrl {
+    default regwidth = 32;
+    default accesswidth = 32;
+
+    reg {
+        name = "UART interrupt status";
+        field {
+            name = "TX done";
+            sw = rw;
+            onwrite = woclr;
+        } TX_DONE[0:0] = 0;
+        field {
+            name = "RX ready";
+            sw = r;
+        } RX_READY[1:1] = 0;
+        field {
+            name = "Parity error";
+            sw = rw;
+            onwrite = woclr;
+        } PARITY_ERR[2:2] = 0;
+        field {
+            name = "Overrun error";
+            sw = rw;
+            onwrite = woclr;
+        } OVERRUN_ERR[3:3] = 0;
+    } UART_ISR @ 0x4;
+
+    reg {
+        name = "UART receive data";
+        field {
+            name = "Receive data";
+            sw = r;
+            onread = rclr;
+        } RDR[7:0] = 0;
+    } UART_RDR @ 0x8;
+};
