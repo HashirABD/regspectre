@@ -533,3 +533,17 @@ Not proven: only one error type (unknown bit) was tried. Other error paths, erro
   - `WDT_KEY` is WO and reads 0. The replay does not compare reads of it.
   - A lost DMA enable with a nonzero address is not reported by the DMA check.
 - **Verification:** `pytest -q` passes 504 tests (459 before, plus 37 in `tests/test_dma_wdt_engine.py` and 8 from existing tests parametrized over the demo snippet list, which grew by four). `make -C tests` passes 77/77 (63 before, plus 14 new). `npx tsc --noEmit` is clean. `npm test` passes 183/183 (182 before, plus 1 new reader test).
+
+### Backend regmap import hardening (commit 21c3699)
+- **Review findings addressed:** `import_rdl` catches `RecursionError` as well as `ValueError`, so a parse that runs too deep returns 422 `rdl_error`, never 500. The parse runs through `run_in_threadpool`, so it does not block the event loop.
+- **Body cap:** The raw request body is capped at `MAX_RAW_RDL_BYTES = 6 * 16384 + 64` before any JSON parsing. A `Content-Length` over the cap is refused before the body is read. A body with no length, or a wrong one, is counted as it streams and stops at the cap. The cap allows for `\uXXXX` escapes, which take six bytes per character.
+- **Serving the active map:** `GET /api/regmap` returns `schema_to_json(REGISTERS)` from `engine.regmap`. It no longer re-parses `rtl/uart_ctrl.rdl` on each request.
+- **Messages:** Error messages are cut to 500 characters, with line breaks flattened.
+- **Tests:** 459 pytest tests passed at this commit. The new tests cover malformed bodies, the byte boundary (including multibyte UTF-8), the raw cap, error line and length, isolation of the map, and deep nesting.
+
+### Honest DMA and watchdog scope, wrong-key and edge tests, mutant harness (commit ced3e17)
+- **Scope notes:** The README now says the DMA and watchdog registers are DMA-style and watchdog-style registers on the same `uart_ctrl.sv` block. They check config-sequence bugs only, with no DMA transfer and no timeout counter. The known limits now name both guard conditions and the KICK read-back.
+- **`WDT_KEY` range:** `WDT_KEY` accepts any value from 0 to 255, as a plain assignment only. Values above 0xFF are rejected, as are reads and `|=` or `&=`. The earlier test that rejected `WDT_KEY = 0x5BU` now expects it to be accepted, because a wrong key is a real case to replay. Only `0x5AU` opens the window.
+- **Edge cases:** `DMA_ADDR = 0U; DMA_CTRL = (1U << ENABLE);` reports DMA_CTRL bit 0. `WDT_KEY = 0x5AU;` followed by `WDT_KEY = 0x00U;` and then a feed closes the window and reports WDT_FEED bit 0. A wrong key `0x5BU` leaves the window closed and reports. Each case has an engine test and a cocotb replay test.
+- **Mutant harness:** `tests/mutate_dma_wdt.py` copies the repo and removes one guard from the RTL copy. It removes the `DMA_ADDR != 0` guard on `DMA_CTRL`, and then the feed-window guard on `WDT_FEED`. For each, it checks that the matching replay test fails with an empty report list. The baseline has no failing test. The output ends in `ALL CHECKS AS EXPECTED`.
+- **Verification:** `pytest -q` passes 510 tests. `make -C tests` passes 80/80, which is the 77 from before plus three new replay tests. The DMA and watchdog mutant check passes.
