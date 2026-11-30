@@ -12,6 +12,7 @@ DEMO_SNIPPET_NAMES = (
     "VOLATILE_READ_SNIPPET",
     "WO_READ_BACK_SNIPPET",
     "WO_WRITE_ONLY_SNIPPET",
+    "WO_RMW_SNIPPET",
     "RSVD_WRITE_ONE_SNIPPET",
     "RSVD_WRITE_ZERO_SNIPPET",
 )
@@ -76,6 +77,13 @@ WO_WRITE_ONLY_SNIPPET = """void uart_cmd_flush(void) {
     UART_CMD = (1U << FLUSH);
 }
 """
+# Sets the write-only FLUSH bit of UART_CMD with a read-modify-write. The read returns 0 for FLUSH,
+# so the write is the stored bits with FLUSH set. Only the FLUSH bit is named, so no reserved bit
+# changes and the report is empty. This form is safe.
+WO_RMW_SNIPPET = """void uart_cmd_flush_rmw(void) {
+    UART_CMD |= (1U << FLUSH);
+}
+"""
 # Writes 1 to reserved bit 3 of UART_CMD. Software must write reserved bits as 0, and the RTL
 # stores this one, so it reads back as 1. This is the reserved-bit bug.
 RSVD_WRITE_ONE_SNIPPET = """void uart_cmd_reserved(void) {
@@ -98,6 +106,7 @@ DEMO_SOURCES = (
     ("VOLATILE_READ_SNIPPET", VOLATILE_READ_SNIPPET),
     ("WO_READ_BACK_SNIPPET", WO_READ_BACK_SNIPPET),
     ("WO_WRITE_ONLY_SNIPPET", WO_WRITE_ONLY_SNIPPET),
+    ("WO_RMW_SNIPPET", WO_RMW_SNIPPET),
     ("RSVD_WRITE_ONE_SNIPPET", RSVD_WRITE_ONE_SNIPPET),
     ("RSVD_WRITE_ZERO_SNIPPET", RSVD_WRITE_ZERO_SNIPPET),
 )

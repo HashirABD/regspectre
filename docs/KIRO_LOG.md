@@ -490,3 +490,17 @@ Not proven: only one error type (unknown bit) was tried. Other error paths, erro
   - The WO belief starts at 0 for each replay and follows only the firmware's writes.
   - The RSVD check needs the RTL to store reserved bits. A masked reserved bit is not reported.
   - `README.md` still says the project has four bug classes. Those are the four from the project scope. WO and RSVD are not counted in that text.
+
+### UART_CMD RMW support and review fixes
+- **Scope:** Accept `UART_CMD |= (1U << FLUSH);` and `UART_CMD &= ~(1U << FLUSH);` (and the same forms with bit index 0..7) in the parser, and add a demo snippet for the set form. This supersedes the line above that says the parser rejects RMW forms.
+- **Parser:** `engine/c_parser.py` already built RMW operations for `UART_CMD`. The line scanner rejected them, so it gains `FORM_CMD_OR` and `FORM_CMD_AND`. Bit indices in every `UART_CMD` form are limited to FLUSH or 0..7. The rejection case that asserted `UART_CMD |=` is an error was removed. Accept tests for the `|=` and `&=` forms replace it, and new rejection cases cover a clear with bit 8 and a set with an unknown bit name.
+- **Runner:** `run_c_multi_source` needed no code change. Its `UART_CMD` path already calls `written_value` for the bus value, `detect_rsvd_writes`, and the belief model. `detect_wo_reads` checks only READ operations, so it does not apply to an RMW. The docstring now lists `UART_CMD`.
+- **Snippet:** `WO_RMW_SNIPPET` (safe control, `UART_CMD |= (1U << FLUSH);`) sits after `WO_WRITE_ONLY_SNIPPET`. Its report is empty. The demo set is now 13 snippets. Updated: `engine/snippets.py`, `web/lib/reader.ts` (`DEMO_NAMES`), `web/__tests__/reader.test.ts`, `tests/test_snapshot.py`, `tests/test_backend_api.py`.
+- **Tests:** `tests/test_wo_rsvd_engine.py` adds parser tests for `|=` and `&=`, `detect_rsvd_writes` with SET and CLR RMW ops, and `written_value` with parsed SET and CLR ops. `tests/test_wo_rsvd_rtl.py` adds a cocotb replay of `WO_RMW_SNIPPET` that checks the empty report and the RMW trace.
+- **Snapshot:** `web/public/demo_snapshot.json` was regenerated with `python3 -m engine.demo run`. The new record follows `WO_WRITE_ONLY_SNIPPET`, and the other 12 records are unchanged. SHA-256 is `8cbbfeab281ff6d8d1878bcc117e8d6741e5c892417b6e375b363fd08342a27e`.
+- **Limits:**
+  - `UART_CMD` reserved bits use the field name `reserved` with no `sw` property, because `systemrdl-compiler` rejects `sw = na`. Standard SystemRDL reads that field as `rw`. RegSpectre maps it to RSVD by name, as a documented deviation checked in `tests/test_rdl_parser.py`.
+  - The `believed` model for FLUSH tracks what firmware believes it wrote. A write sets the belief to 1. The RTL has no FLUSH storage and reads 0, so no check confirms a hardware pulse.
+  - Hypothesis tests sample random inputs. A passing run shows no counterexample in the sampled cases. It is not a formal proof.
+  - A read-modify-write of a WO bit is not checked against the bus read that the RMW performs.
+- **Verification:** `pytest -q` passes 420 tests (402 before, plus 18). `make -C tests` passes 63/63 (Icarus Verilog, cocotb 2.1.0). `npx tsc --noEmit` is clean. `npm test` passes 152/152.

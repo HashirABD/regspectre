@@ -19,6 +19,7 @@ const DEMO_ORDER = [
   "VOLATILE_READ_SNIPPET",
   "WO_READ_BACK_SNIPPET",
   "WO_WRITE_ONLY_SNIPPET",
+  "WO_RMW_SNIPPET",
   "RSVD_WRITE_ONE_SNIPPET",
   "RSVD_WRITE_ZERO_SNIPPET",
 ];
@@ -170,7 +171,7 @@ describe("parseSnapshot", () => {
 });
 
 describe("parseSnippetList", () => {
-  it("accepts all eight snippets in DEMO order", () => {
+  it("accepts every snippet in DEMO order", () => {
     expect(parseSnippetList(JSON.stringify(snippetList()))).toStrictEqual({
       ok: true,
       value: snippetList(),

@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-30T14:50:06Z",
+  "created_utc": "2026-11-30T15:13:06Z",
   "records": [
     {
       "name": "ISR_RMW_SNIPPET",
@@ -74,6 +74,12 @@
     {
       "name": "WO_WRITE_ONLY_SNIPPET",
       "source": "void uart_cmd_flush(void) {\n    UART_CMD = (1U << FLUSH);\n}\n",
+      "report": "[]",
+      "replayed_state": null
+    },
+    {
+      "name": "WO_RMW_SNIPPET",
+      "source": "void uart_cmd_flush_rmw(void) {\n    UART_CMD |= (1U << FLUSH);\n}\n",
       "report": "[]",
       "replayed_state": null
     },

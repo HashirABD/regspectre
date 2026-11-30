@@ -1,5 +1,5 @@
 """cocotb tests for write-only (WO) and reserved (RSVD) bits of UART_CMD on the uart_ctrl RTL,
-and for the four WO and RSVD demo snippets replayed through engine.demo.run_c_multi_source.
+and for the WO and RSVD demo snippets replayed through engine.demo.run_c_multi_source.
 
 UART_CMD bit 0 (FLUSH) is write-only, so it reads 0. Bits 7:1 are reserved, and the RTL stores
 what software writes to them. The engine checks for these are in tests/test_wo_rsvd_engine.py.
@@ -14,6 +14,7 @@ from engine.snippets import (
     RSVD_WRITE_ONE_SNIPPET,
     RSVD_WRITE_ZERO_SNIPPET,
     WO_READ_BACK_SNIPPET,
+    WO_RMW_SNIPPET,
     WO_WRITE_ONLY_SNIPPET,
 )
 
@@ -78,6 +79,21 @@ async def test_replay_wo_write_only_is_clean(dut):
     await clock.start()
     reports, text = await run_c_multi_source(dut, WO_WRITE_ONLY_SNIPPET)
     assert reports == [], f"write-only write should be clean, got {text}"
+
+
+@cocotb.test()
+async def test_replay_wo_rmw_is_clean_and_sets_flush_in_the_write(dut):
+    """UART_CMD |= (1U << FLUSH) reads 0 first, then writes FLUSH. No report, and the RMW writes 1."""
+    clock = BusDriver(dut)
+    await clock.start()
+    trace = {}
+    reports, text = await run_c_multi_source(dut, WO_RMW_SNIPPET, trace=trace)
+    assert reports == [], f"write-only RMW should be clean, got {text}"
+    ops = trace["ops"]
+    assert [(o["kind"], o["reg"], o["mode"], o["mask"], o["pre"]) for o in ops] == [
+        ("RMW", "UART_CMD", "SET", 1, 0),
+    ], f"unexpected RMW trace: {ops}"
+    assert ops[0]["actual"] == 0, f"FLUSH reads 0 after the write, got {ops[0]['actual']}"
 
 
 @cocotb.test()

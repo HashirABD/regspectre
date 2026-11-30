@@ -27,6 +27,11 @@ The full project scope is 4 bug classes. Tier 2 adds classes 3 and 4.
 
 A replay covers one snippet on the `uart_ctrl` block. It does not simulate a whole chip, and a clean result does not prove that the UART is correct.
 
+## Known limits
+- **`UART_CMD` reserved bits.** Bits 7:1 use the field name `reserved` with no `sw` property. `systemrdl-compiler` rejects `sw = na`, and standard SystemRDL reads the field as `rw`. RegSpectre maps the field to RSVD by its name. This is a documented deviation, and `tests/test_rdl_parser.py` checks it.
+- **FLUSH belief.** The `believed` model for `UART_CMD` FLUSH (bit 0) records what firmware believes it wrote. A write of FLUSH sets the belief to 1. The RTL has no storage for FLUSH and reads it as 0, so the check does not confirm that hardware pulsed the flush.
+- **Randomized tests.** The Hypothesis property tests sample random inputs. A passing run means no counterexample was found in the sampled cases. It is not a formal proof.
+
 ## Run locally
 
 Prerequisites: Python 3 with cocotb 2.x, Hypothesis and pytest; Icarus Verilog; Node.js 22. Install the Backend packages with `pip install -r backend/requirements.txt`, and the Studio packages with `npm install` in `web/`.
@@ -36,7 +41,7 @@ Run the Python tests from the repository root:
 pytest -q tests/
 
 
-To regenerate the recorded demo output, run `python3 -m engine.demo run`. It replays the four demo snippets and writes `web/public/demo_snapshot.json`.
+To regenerate the recorded demo output, run `python3 -m engine.demo run`. It replays every demo snippet and writes `web/public/demo_snapshot.json`.
 
 Start the Backend from the repository root in one terminal. Uvicorn listens on 127.0.0.1 port 8000 by default, so the Backend stays local:
 

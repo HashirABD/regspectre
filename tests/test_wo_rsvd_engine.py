@@ -6,7 +6,8 @@ checks are in tests/test_wo_rsvd_rtl.py.
 import pytest
 
 from engine.c_parser import (
-    KIND_READ, KIND_RMW, KIND_WRITE, Operation, ParseError, parse, parse_user_snippet,
+    KIND_READ, KIND_RMW, KIND_WRITE, MODE_CLR, MODE_SET, Operation, ParseError, parse,
+    parse_user_snippet,
 )
 from engine.detector import Violation_Report, detect_rsvd_writes, detect_wo_reads
 from engine.intended_model import intended_state, written_value
@@ -116,7 +117,10 @@ def test_written_value_of_a_clear_rmw_removes_masked_bits():
 
 REJECTED = [
     pytest.param("void h(void) {\n    UART_CMD = (1U << 9);\n}\n", 2, "outside UART_CMD bits 0..7", id="index-beyond-width"),
-    pytest.param("void h(void) {\n    UART_CMD |= (1U << FLUSH);\n}\n", 2, "accepts only", id="cmd-rmw-form"),
+    pytest.param("void h(void) {\n    UART_CMD &= ~(1U << 8);\n}\n", 2, "outside UART_CMD bits 0..7", id="clear-index-beyond-width"),
+    pytest.param("void h(void) {\n    UART_CMD |= (1U << TX_DONE);\n}\n", 2, "unknown bit 'TX_DONE'", id="or-unknown-bit"),
+    pytest.param("void h(void) {\n    UART_CMD |= 0x80;\n}\n", 2, "accepts only", id="or-without-shift"),
+    pytest.param("void h(void) {\n    UART_CMD &= (1U << FLUSH);\n}\n", 2, "accepts only", id="and-without-tilde"),
     pytest.param("void h(void) {\n    UART_CMD = (1U << TX_DONE);\n}\n", 2, "unknown bit 'TX_DONE'", id="cmd-unknown-bit"),
     pytest.param("void h(void) {\n    UART_CMD = (1U << FLUSH);\n    UART_ISR = (1U << TX_DONE);\n}\n", 3, "only UART_ISR", id="cmd-with-isr"),
 ]
@@ -128,6 +132,69 @@ def test_unsupported_uart_cmd_forms_are_rejected_on_their_line(source, line, fra
         parse_user_snippet(source)
     assert info.value.line == line
     assert fragment in info.value.message
+
+
+ACCEPTED_CMD_RMW = [
+    pytest.param("void h(void) {\n    UART_CMD |= (1U << FLUSH);\n}\n", MODE_SET, 0b0000_0001, id="or-flush"),
+    pytest.param("void h(void) {\n    UART_CMD |= (1U << 3);\n}\n", MODE_SET, 0b0000_1000, id="or-index-3"),
+    pytest.param("void h(void) {\n    UART_CMD |= (1U << 7);\n}\n", MODE_SET, 0b1000_0000, id="or-index-7"),
+    pytest.param("void h(void) {\n    UART_CMD &= ~(1U << FLUSH);\n}\n", MODE_CLR, 0b0000_0001, id="and-flush"),
+    pytest.param("void h(void) {\n    UART_CMD &= ~(1U << 0);\n}\n", MODE_CLR, 0b0000_0001, id="and-index-0"),
+    pytest.param("void h(void) {\n    UART_CMD &= ~(1U << 7);\n}\n", MODE_CLR, 0b1000_0000, id="and-index-7"),
+]
+
+
+@pytest.mark.parametrize("source, mode, mask", ACCEPTED_CMD_RMW)
+def test_uart_cmd_rmw_forms_are_accepted_and_parsed_as_rmw(source, mode, mask):
+    ops = parse_user_snippet(source)
+    assert [(op.kind, op.reg, op.mode, op.mask, op.c_line) for op in ops] == [
+        (KIND_RMW, "UART_CMD", mode, mask, 2),
+    ]
+
+
+def test_wo_rmw_snippet_is_a_set_rmw_of_flush():
+    ops = _ops("WO_RMW_SNIPPET")
+    assert [(op.kind, op.reg, op.mode, op.mask) for op in ops] == [(KIND_RMW, "UART_CMD", MODE_SET, 1)]
+
+
+def test_wo_rmw_snippet_has_no_rsvd_report():
+    ops = _ops("WO_RMW_SNIPPET")
+    written = written_value(ops[0], 0)
+    assert written == 1
+    assert detect_rsvd_writes(ops[0], written, 1, 2) == []
+
+
+def test_rsvd_rmw_set_that_writes_reserved_bit_one_is_reported():
+    op = parse("void h(void) {\n    UART_CMD |= (1U << 3);\n}\n")[0]
+    written = written_value(op, 0)
+    assert written == 0b1000
+    assert detect_rsvd_writes(op, written, 0b1000, 4) == [Violation_Report("UART_CMD", 3, 0, 1, 4, 2)]
+
+
+def test_rsvd_rmw_clear_keeps_stored_reserved_bit_and_reports_it():
+    op = parse("void h(void) {\n    UART_CMD &= ~(1U << FLUSH);\n}\n")[0]
+    written = written_value(op, 0b1000)
+    assert written == 0b1000
+    assert detect_rsvd_writes(op, written, 0b1000, 4) == [Violation_Report("UART_CMD", 3, 0, 1, 4, 2)]
+
+
+def test_rsvd_rmw_clear_of_the_reserved_bit_writes_zero_and_is_clean():
+    op = parse("void h(void) {\n    UART_CMD &= ~(1U << 3);\n}\n")[0]
+    written = written_value(op, 0b1000)
+    assert written == 0
+    assert detect_rsvd_writes(op, written, 0, 4) == []
+
+
+def test_written_value_of_parsed_set_and_clear_rmw_ops():
+    set_op = parse("void h(void) {\n    UART_CMD |= (1U << FLUSH);\n}\n")[0]
+    clr_op = parse("void h(void) {\n    UART_CMD &= ~(1U << FLUSH);\n}\n")[0]
+    assert written_value(set_op, 0b1000_0000) == 0b1000_0001
+    assert written_value(clr_op, 0b1000_0001) == 0b1000_0000
+
+
+def test_wo_check_does_not_treat_an_rmw_as_a_read():
+    op = parse("void h(void) {\n    UART_CMD |= (1U << FLUSH);\n}\n")[0]
+    assert detect_wo_reads(op, 1, 0, 3) == []
 
 
 def test_read_declaration_of_uart_cmd_is_accepted_as_a_read():

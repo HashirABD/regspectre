@@ -15,6 +15,9 @@ Supported statements:
     volatile uint32_t *p = (volatile uint32_t *)0x40001004;   peripheral pointer alias
     uint32_t v = *p;              read through an alias, Operation.via = "p", volatile per declaration
     *p |= (1U << BIT);            write through an alias, kind RMW
+    UART_CMD = (1U << BIT);       UART_CMD write, BIT is FLUSH or 0..7; also UART_CMD = 0U;
+    UART_CMD |= (1U << BIT);      UART_CMD compound OR, kind RMW, mode SET
+    UART_CMD &= ~(1U << BIT);     UART_CMD compound AND, kind RMW, mode CLR
 Pointer aliases are limited to UART_ISR, UART_LOCK and UART_CTRL, with uint8_t or uint32_t types.
 UART_RDR has no alias form. A snippet names UART_ISR only, UART_RDR only, or UART_LOCK with UART_CTRL.
 
@@ -75,7 +78,10 @@ FORM_OR       = re.compile(r"UART_ISR\s*\|=\s*\(\s*1U\s*<<\s*" + W + r"\s*\)\s*;
 FORM_AND      = re.compile(r"UART_ISR\s*&=\s*~\s*\(\s*1U\s*<<\s*" + W + r"\s*\)\s*;")
 FORM_DECL     = re.compile(r"(?:uint8_t|uint32_t)\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR|CMD)\s*;")
 # UART_CMD writes: a set of one bit by name (FLUSH) or by index (0..7), or a clear to 0.
-FORM_CMD_WRITE = re.compile(r"UART_CMD\s*=\s*(?:\(\s*1U\s*<<\s*(?:FLUSH|[0-9]{1,2})\s*\)|0[uU]?)\s*;")
+_CMD_BIT = r"(?:FLUSH|[0-7])"
+FORM_CMD_WRITE = re.compile(r"UART_CMD\s*=\s*(?:\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)|0[uU]?)\s*;")
+FORM_CMD_OR    = re.compile(r"UART_CMD\s*\|=\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
+FORM_CMD_AND   = re.compile(r"UART_CMD\s*&=\s*~\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
 HANDLER_OPEN  = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{")
 HANDLER_EMPTY = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{\s*\}")
 
@@ -531,8 +537,9 @@ def _reject_message(code):
         return "UART_CTRL accepts only UART_CTRL = (1U << ENABLE); after UART_LOCK = 0xA5U;"
     if re.search(r"\bUART_CMD\b", code):
         return (
-            "UART_CMD accepts only UART_CMD = (1U << FLUSH);, UART_CMD = (1U << BIT); "
-            "with BIT 0..7, or UART_CMD = 0U;, and reads as uint8_t or uint32_t declarations"
+            "UART_CMD accepts only UART_CMD = (1U << BIT);, UART_CMD |= (1U << BIT);, "
+            "UART_CMD &= ~(1U << BIT); with BIT FLUSH or 0..7, UART_CMD = 0U;, "
+            "and reads as uint8_t or uint32_t declarations"
         )
     return "statement does not match an accepted form"
 
@@ -596,7 +603,7 @@ def _scan_lines(lines):
         accepted = (
             FORM_ASSIGN, FORM_OR, FORM_AND, FORM_DECL, FORM_LOCK_KEY, FORM_CTRL_SET,
             FORM_ALIAS_DECL, FORM_ALIAS_READ, FORM_ALIAS_ASSIGN, FORM_ALIAS_OR, FORM_ALIAS_AND,
-            FORM_CMD_WRITE,
+            FORM_CMD_WRITE, FORM_CMD_OR, FORM_CMD_AND,
         )
         if any(p.fullmatch(code) for p in accepted):
             continue

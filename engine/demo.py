@@ -223,7 +223,7 @@ _ADDR_BY_REG = {
 
 
 async def run_c_multi_source(dut, source, trace=None):
-    """Replay a snippet on UART_ISR, UART_LOCK, UART_CTRL, or pointer aliases to them.
+    """Replay a snippet on UART_ISR, UART_LOCK, UART_CTRL, UART_CMD, or pointer aliases to them.
     Returns (reports, json_text). The clock must already be running.
 
     Operations run in program order on a quiet bus, with no noise.
