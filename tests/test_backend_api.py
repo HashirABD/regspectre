@@ -5,6 +5,7 @@ replaces backend.app.run_replays with a fake, so no simulator runs. This file
 does not import cocotb.
 """
 
+import copy
 import fcntl
 import json
 import os
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 import backend.app
 import engine.sim_runner
 import engine.snapshot
+from backend.rdl_import import MAX_RAW_RDL_BYTES, MAX_RDL_BYTES, _split_error, schema_to_json
 from backend.validation import USER_SNIPPET, count_lines
 from engine.sim_runner import SimulationBusy, SimulationFailed, SimulationTimeout
 from engine.regmap import REGISTERS
@@ -485,5 +487,178 @@ def test_regmap_import_text_over_16384_bytes_returns_too_large(client):
 
 def test_regmap_import_text_of_exactly_16384_bytes_is_parsed(client):
     response = _post_regmap_json(client, {"rdl": " " * 16384})
+    assert response.status_code == 422
+    assert response.json()["error"] == "rdl_error"
+
+
+# Hardening for POST /api/regmap/import and GET /api/regmap.
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"rdl": null}',
+        b'{"rdl": "addrmap x {};", "extra": 1}',
+        b'[{"rdl": "addrmap x {};"}]',
+        b'{"rdl": "\xff"}',
+        b'{"rdl": "\\ud800"}',
+    ],
+    ids=["null-text", "extra-key", "array-body", "invalid-utf8", "lone-surrogate"],
+)
+def test_regmap_import_bad_body_shapes_return_400_invalid_request(client, fake, raw):
+    calls = fake()
+    response = _post_regmap_raw(client, raw)
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request"}
+    assert calls == []
+
+
+def test_regmap_import_empty_text_is_a_422_at_line_1(client):
+    response = _post_regmap_json(client, {"rdl": ""})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"] == "rdl_error"
+    assert body["line"] == 1
+    assert body["message"].startswith("expected addrmap")
+
+
+def test_regmap_import_byte_limit_is_exact_for_ascii(client):
+    accepted = _post_regmap_json(client, {"rdl": " " * MAX_RDL_BYTES})
+    assert accepted.status_code == 422
+    assert accepted.json()["error"] == "rdl_error"
+    rejected = _post_regmap_json(client, {"rdl": " " * (MAX_RDL_BYTES + 1)})
+    assert rejected.status_code == 400
+    assert rejected.json() == {"error": "too_large"}
+
+
+def test_regmap_import_byte_limit_counts_utf8_bytes_not_characters(client):
+    # "é" is two bytes in UTF-8. 8192 of them are exactly 16384 bytes. 8193 are 16386 bytes,
+    # which is 8193 characters, so a character count would wrongly accept them.
+    fits = json.dumps({"rdl": "é" * 8192}, ensure_ascii=False).encode("utf-8")
+    over = json.dumps({"rdl": "é" * 8193}, ensure_ascii=False).encode("utf-8")
+    accepted = _post_regmap_raw(client, fits)
+    assert accepted.status_code == 422
+    assert accepted.json()["error"] == "rdl_error"
+    rejected = _post_regmap_raw(client, over)
+    assert rejected.status_code == 400
+    assert rejected.json() == {"error": "too_large"}
+
+
+def test_regmap_import_raw_body_over_the_cap_is_too_large_before_parsing(client, fake):
+    calls = fake()
+    raw = b'{"rdl": "addrmap x {};", "pad": "' + b"x" * MAX_RAW_RDL_BYTES + b'"}'
+    response = _post_regmap_raw(client, raw)
+    assert response.status_code == 400
+    assert response.json() == {"error": "too_large"}
+    assert calls == []
+
+
+def test_regmap_import_raw_body_at_the_cap_is_read_and_checked_as_json(client):
+    prefix = b'{"rdl": "addrmap x {};", "pad": "'
+    suffix = b'"}'
+    raw = prefix + b"x" * (MAX_RAW_RDL_BYTES - len(prefix) - len(suffix)) + suffix
+    assert len(raw) == MAX_RAW_RDL_BYTES
+    response = _post_regmap_raw(client, raw)
+    # The extra key makes the body invalid. It is not too large, so the request reached the shape check.
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request"}
+
+
+def test_regmap_import_declared_content_length_over_the_cap_is_refused(client, fake):
+    calls = fake()
+    response = client.post(
+        "/api/regmap/import",
+        content=b'{"rdl": "addrmap x {};"}',
+        headers={"Content-Type": "application/json", "Content-Length": str(MAX_RAW_RDL_BYTES + 1)},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "too_large"}
+    assert calls == []
+
+
+def test_regmap_import_streamed_body_without_content_length_stops_at_the_cap(client):
+    chunk = b"x" * 4096
+    chunks = [chunk] * (MAX_RAW_RDL_BYTES // 4096 + 2)
+    response = client.post(
+        "/api/regmap/import",
+        content=iter(chunks),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "too_large"}
+
+
+def test_regmap_import_422_has_exact_line_and_a_single_line_message(client):
+    text = REGMAP_VALID_RDL.replace("sw = w;", "sw = q;")
+    response = _post_regmap_json(client, {"rdl": text})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["line"] == 8
+    assert "\r" not in body["message"]
+    assert "\n" not in body["message"]
+    assert len(body["message"]) <= 500
+
+
+def test_regmap_import_long_error_message_is_cut_to_500_characters(client):
+    long_name = "a" * 600
+    text = (
+        "addrmap demo {\n"
+        "    default regwidth = 32;\n"
+        "    reg {\n"
+        f"        field {{ sw = {long_name}; }} F[0:0] = 0;\n"
+        "    } R @ 0x0;\n"
+        "};\n"
+    )
+    response = _post_regmap_json(client, {"rdl": text})
+    body = response.json()
+    assert response.status_code == 422
+    assert body["line"] == 4
+    assert len(body["message"]) == 500
+
+
+def test_split_error_flattens_line_breaks_and_keeps_the_line_number():
+    assert _split_error("line 3: a\r\nb\rc") == (3, "a  b c")
+    assert _split_error("no prefix here") == (1, "no prefix here")
+
+
+def test_regmap_import_does_not_change_the_active_map_or_the_engine_registers(client):
+    before_get = client.get("/api/regmap").json()
+    before_registers = copy.deepcopy(REGISTERS)
+    assert _post_regmap_json(client, {"rdl": REGMAP_VALID_RDL}).status_code == 200
+    assert _post_regmap_json(client, {"rdl": REGMAP_VALID_RDL.replace("sw = w;", "sw = q;")}).status_code == 422
+    assert client.get("/api/regmap").json() == before_get
+    assert REGISTERS == before_registers
+
+
+def test_regmap_get_matches_engine_registers_including_uart_cmd_at_0x40001014(client):
+    expected = {
+        "registers": [
+            {
+                "name": name,
+                "addr": reg["addr"],
+                "width": reg["width"],
+                "bits": [
+                    {"index": index, "name": bit_name, "access": access}
+                    for index, (bit_name, access) in sorted(reg["bits"].items())
+                ],
+            }
+            for name, reg in REGISTERS.items()
+        ]
+    }
+    body = client.get("/api/regmap").json()
+    assert body == expected
+    assert body == schema_to_json(REGISTERS)
+    cmd = next(reg for reg in body["registers"] if reg["name"] == "UART_CMD")
+    assert cmd["addr"] == 0x40001014
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["addrmap x {", "{", "reg {", "field {", "default ", "addrmap x { default regwidth = 32; reg {\n"],
+    ids=["addrmap", "brace", "reg", "field", "default", "reg-in-addrmap"],
+)
+def test_regmap_import_deeply_nested_input_is_422_never_500(client, unit):
+    text = unit * (MAX_RDL_BYTES // len(unit))
+    response = _post_regmap_json(client, {"rdl": text})
     assert response.status_code == 422
     assert response.json()["error"] == "rdl_error"
