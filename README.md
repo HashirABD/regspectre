@@ -6,7 +6,7 @@
 
 RegSpectre is a hardware-firmware co-verification tool. It replays the register accesses that C firmware handlers perform against the real SystemVerilog UART RTL (`rtl/uart_ctrl.sv`), driven through cocotb on Icarus Verilog. It then reports each register bit that changed without the firmware intending it, with the bit index, the C line, and the clock cycle.
 
-Built with Kiro for Kiroween 2026.
+Built solo by Hashir Abdullah with Kiro for Kiroween 2026.
 
 ## Studio screenshot
 
@@ -14,22 +14,24 @@ Built with Kiro for Kiroween 2026.
 
 ## How it works
 
+- `engine/rdl_parser.py` parses SystemRDL register maps into deterministic field and access definitions.
 - `engine/c_parser.py` parses a small C subset into register operations.
 - `engine/bus_driver.py` drives the RTL bus through cocotb.
 - `engine/detector.py` compares intended and actual register state.
-- `backend/` is a local FastAPI service on 127.0.0.1 that runs the engine.
+- `backend/` is a local FastAPI service on 127.0.0.1 that runs the engine and serves the register-map API.
 - `web/` is the Studio (Next.js). It shows the engine's reports and holds no verification logic.
 
 Every check in `engine/` is deterministic Python. No LLM call decides whether a bug exists.
 
-## Tier 1 scope
+## Full verification scope
 
-Four bug classes are implemented. Classes 1 and 2 are Tier 1, and classes 3 and 4 are Tier 2. Each class has a buggy demo snippet and a safe negative control. The demo set has 17 snippets. It covers the four classes, write-only and reserved-bit misuse on `UART_CMD`, and the DMA and watchdog config checks.
+All four core bug classes (Tier 1 and Tier 2), write-only/reserved bit misuse, DMA/watchdog sequence checks, and SystemRDL inspection are implemented and verified across 17 demo snippets (each buggy snippet paired with a safe negative control):
 
-1. **W1C Read-Modify-Write (RMW) neighbor wipeout** on `UART_ISR`. `ISR_RMW_SNIPPET` (`UART_ISR |= (1U << TX_DONE);`) is the buggy form. Its negative control is `ISR_DIRECT_SNIPPET` (`UART_ISR = (1U << TX_DONE);`). A read-modify-write writes back the other pending bits as 1, which clears them in a write-one-to-clear register.
-2. **Read-to-Clear (RTC) destructive double-read** on `UART_RDR`. `RDR_DOUBLE_READ_SNIPPET` reads `UART_RDR` twice, and the second read sees the cleared value. Its negative control is `RDR_SINGLE_READ_SNIPPET`, which reads once.
-3. **Missing unlock on a protected register** on `UART_CTRL`. `LOCK_MISSING_UNLOCK_SNIPPET` writes `UART_CTRL` with no unlock key before it, so the write is lost. Its negative control is `LOCK_UNLOCK_SNIPPET`, which writes `UART_LOCK = 0xA5U;` first. The key opens a window that covers the next bus write only.
-4. **Missing volatile on a peripheral pointer** on `UART_ISR`. `VOLATILE_STALE_READ_SNIPPET` reads through a pointer with no `volatile`, and the compiler may reuse the first value, so a bit that hardware sets between the reads is missed. Its negative control is `VOLATILE_READ_SNIPPET`, which declares the pointer `volatile`.
+1. **[Tier 1] W1C Read-Modify-Write (RMW) neighbor wipeout** on `UART_ISR`. `ISR_RMW_SNIPPET` (`UART_ISR |= (1U << TX_DONE);`) is the buggy form. Its negative control is `ISR_DIRECT_SNIPPET` (`UART_ISR = (1U << TX_DONE);`). A read-modify-write writes back the other pending bits as 1, which clears them in a write-one-to-clear register.
+2. **[Tier 1] Read-to-Clear (RTC) destructive double-read** on `UART_RDR`. `RDR_DOUBLE_READ_SNIPPET` reads `UART_RDR` twice, and the second read sees the cleared value. Its negative control is `RDR_SINGLE_READ_SNIPPET`, which reads once.
+3. **[Tier 2] Missing unlock on a protected register** on `UART_CTRL`. `LOCK_MISSING_UNLOCK_SNIPPET` writes `UART_CTRL` with no unlock key before it, so the write is lost. Its negative control is `LOCK_UNLOCK_SNIPPET`, which writes `UART_LOCK = 0xA5U;` first. The key opens a window that covers the next bus write only.
+4. **[Tier 2] Missing volatile on a peripheral pointer** on `UART_ISR`. `VOLATILE_STALE_READ_SNIPPET` reads through a pointer with no `volatile`, and the compiler may reuse the first value, so a bit that hardware sets between the reads is missed. Its negative control is `VOLATILE_READ_SNIPPET`, which declares the pointer `volatile`.
+5. **Write-Only (`WO`) and Reserved (`RSVD`) bit misuse** on `UART_CMD`. `WO_READ_SNIPPET` and `WO_RMW_SNIPPET` catch reading or read-modify-writing a write-only command bit (`FLUSH`), while `RSVD_WRITE_ONE_SNIPPET` flags writing `1` to reserved bits `[7:1]` (paired with `RSVD_WRITE_ZERO_SNIPPET`).
 
 A replay covers one snippet on the `uart_ctrl` block. It does not simulate a whole chip, and a clean result does not prove that the UART is correct.
 
@@ -39,6 +41,12 @@ These are DMA-style and watchdog-style registers on the same `rtl/uart_ctrl.sv` 
 
 - **DMA missing config.** `DMA_CTRL` ENABLE (bit 0) is refused by the RTL while `DMA_ADDR` is 0. `DMA_MISSING_ADDR_SNIPPET` enables DMA with no address, so ENABLE reads back 0. Its control is `DMA_VALID_ENABLE_SNIPPET`, which sets the address first.
 - **Watchdog missing key.** `WDT_FEED` KICK (bit 0) is stored only when the last bus write before it was `WDT_KEY = 0x5AU`. `WDT_MISSING_KEY_SNIPPET` feeds with no key, so KICK reads back 0. Its control is `WDT_VALID_FEED_SNIPPET`.
+
+## SystemRDL register-map import and Studio inspection
+
+- `GET /api/regmap` serves the active register map from `engine.regmap.REGISTERS` with full bit-level access types (`W1C`, `RTC`, `WO`, `RW`, `RO`, `RSVD`).
+- `POST /api/regmap/import` parses pasted SystemRDL source (`engine/rdl_parser.py`) with raw payload limits, threadpool execution, and deterministic line-numbered error reporting.
+- The Studio `/regmap` view displays the active register table and lets users paste custom SystemRDL definitions to inspect parsed bitfields live.
 
 ## Known limits
 
