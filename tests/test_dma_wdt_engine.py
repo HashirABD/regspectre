@@ -60,8 +60,14 @@ def test_demo_snippets_parse_to_the_expected_operations():
         ("void h(void) {\n    DMA_CTRL = 0U;\n}\n", (KIND_WRITE, "DMA_CTRL", 0)),
         ("void h(void) {\n    WDT_KEY = 0x5AU;\n}\n", (KIND_WRITE, "WDT_KEY", 0x5A)),
         ("void h(void) {\n    WDT_KEY = 0x5a;\n}\n", (KIND_WRITE, "WDT_KEY", 0x5A)),
+        ("void h(void) {\n    WDT_KEY = 0x5BU;\n}\n", (KIND_WRITE, "WDT_KEY", 0x5B)),
+        ("void h(void) {\n    WDT_KEY = 0x00U;\n}\n", (KIND_WRITE, "WDT_KEY", 0x00)),
+        ("void h(void) {\n    WDT_KEY = 255;\n}\n", (KIND_WRITE, "WDT_KEY", 0xFF)),
     ],
-    ids=["addr-zero", "addr-decimal-max", "addr-hex-max", "ctrl-clear", "key-upper", "key-lower"],
+    ids=[
+        "addr-zero", "addr-decimal-max", "addr-hex-max", "ctrl-clear", "key-upper", "key-lower",
+        "key-wrong-value", "key-zero", "key-decimal-max",
+    ],
 )
 def test_accepted_dma_and_watchdog_forms(source, expected):
     ops = parse_user_snippet(source)
@@ -78,7 +84,7 @@ def test_accepted_dma_and_watchdog_forms(source, expected):
         pytest.param("void h(void) {\n    DMA_CTRL = (1U << 1);\n}\n", 2, "outside 0..1", id="ctrl-index-1"),
         pytest.param("void h(void) {\n    DMA_CTRL |= (1U << ENABLE);\n}\n", 2, "takes only a plain assignment", id="ctrl-or"),
         pytest.param("void h(void) {\n    uint32_t v = DMA_CTRL;\n}\n", 2, "not supported", id="ctrl-read"),
-        pytest.param("void h(void) {\n    WDT_KEY = 0x5BU;\n}\n", 2, "accepts only the feed key", id="key-wrong-value"),
+        pytest.param("void h(void) {\n    WDT_KEY = 0x100U;\n}\n", 2, "WDT_KEY is 8 bits", id="key-over-255"),
         pytest.param("void h(void) {\n    WDT_KEY |= 0x5AU;\n}\n", 2, "takes only a plain assignment", id="key-or"),
         pytest.param("void h(void) {\n    WDT_FEED = 0U;\n}\n", 2, "WDT_FEED accepts only", id="feed-clear"),
         pytest.param("void h(void) {\n    WDT_FEED = (1U << ENABLE);\n}\n", 2, "unknown bit 'ENABLE'", id="feed-wrong-bit"),
@@ -179,6 +185,28 @@ def test_dma_check_rejects_values_outside_their_width():
         detect_dma_violations(op, pre=2, actual=0, cycle=4, dma_addr=0)
     with pytest.raises(ValueError):
         detect_dma_violations(op, pre=0, actual=0, cycle=-1, dma_addr=0)
+
+
+def test_wrong_watchdog_key_leaves_the_window_closed_and_is_reported():
+    ops = parse("void h(void) {\n    WDT_KEY = 0x5BU;\n    WDT_FEED = (1U << KICK);\n}\n")
+    assert wdt_window_before(ops, 1) is False
+    reports = detect_wdt_violations(ops[1], pre=0, actual=0, cycle=3, window_open=False)
+    assert reports == [Violation_Report("WDT_FEED", 0, 1, 0, 3, 3)]
+
+
+def test_key_then_zero_write_closes_the_window_and_is_reported():
+    ops = parse("void h(void) {\n    WDT_KEY = 0x5AU;\n    WDT_KEY = 0x00U;\n    WDT_FEED = (1U << KICK);\n}\n")
+    assert len(ops) == 3
+    assert wdt_window_before(ops, 2) is False
+    reports = detect_wdt_violations(ops[2], pre=0, actual=0, cycle=6, window_open=False)
+    assert reports == [Violation_Report("WDT_FEED", 0, 1, 0, 6, 4)]
+
+
+def test_dma_addr_zero_then_enable_is_reported():
+    ops = parse("void h(void) {\n    DMA_ADDR = 0U;\n    DMA_CTRL = (1U << ENABLE);\n}\n")
+    assert ops[1].reg == "DMA_CTRL"
+    reports = detect_dma_violations(ops[1], pre=0, actual=0, cycle=5, dma_addr=0)
+    assert reports == [Violation_Report("DMA_CTRL", 0, 1, 0, 5, 3)]
 
 
 def test_feed_kick_lost_without_the_key_is_reported():

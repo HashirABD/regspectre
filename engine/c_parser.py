@@ -30,7 +30,7 @@ Anything else raises ParseError with the 1-based line of the offending token.
 import re
 from dataclasses import dataclass
 
-from engine.regmap import REGISTERS, WDT_FEED_KEY, addr_to_name, bit_name_to_index
+from engine.regmap import REGISTERS, addr_to_name, bit_name_to_index
 
 MASK32 = 0xFFFFFFFF
 
@@ -84,10 +84,11 @@ FORM_CMD_WRITE = re.compile(r"UART_CMD\s*=\s*(?:\(\s*1U\s*<<\s*" + _CMD_BIT + r"
 FORM_CMD_OR    = re.compile(r"UART_CMD\s*\|=\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
 FORM_CMD_AND   = re.compile(r"UART_CMD\s*&=\s*~\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
 # DMA and watchdog writes. DMA_ADDR takes a value (parse() checks 0..255). DMA_CTRL takes the ENABLE
-# bit or 0. WDT_KEY takes only the feed key, and WDT_FEED takes only the KICK bit. None of them has an RMW form.
+# bit or 0. WDT_KEY takes a value 0..255 (parse() checks the range), and WDT_FEED takes only the KICK bit.
+# None of them has an RMW form.
 FORM_DMA_ADDR  = re.compile(r"DMA_ADDR\s*=\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)[uU]?\s*;")
 FORM_DMA_CTRL  = re.compile(r"DMA_CTRL\s*=\s*(?:\(\s*1U\s*<<\s*ENABLE\s*\)|0[uU]?)\s*;")
-FORM_WDT_KEY   = re.compile(r"WDT_KEY\s*=\s*0[xX]5[aA][uU]?\s*;")
+FORM_WDT_KEY   = re.compile(r"WDT_KEY\s*=\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)[uU]?\s*;")
 FORM_WDT_FEED  = re.compile(r"WDT_FEED\s*=\s*\(\s*1U\s*<<\s*KICK\s*\)\s*;")
 HANDLER_OPEN  = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{")
 HANDLER_EMPTY = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{\s*\}")
@@ -214,8 +215,8 @@ def _check_dma_wdt_value(reg, value, line):
         raise ParseError(line, f"DMA_ADDR is 8 bits, value {value:#x} is outside 0..255")
     if reg in ("DMA_CTRL", "WDT_FEED") and value > 1:
         raise ParseError(line, f"{reg} is 1 bit, value {value:#x} is outside 0..1")
-    if reg == "WDT_KEY" and value != WDT_FEED_KEY:
-        raise ParseError(line, "WDT_KEY accepts only the feed key, written as WDT_KEY = 0x5AU;")
+    if reg == "WDT_KEY" and value > 0xFF:
+        raise ParseError(line, f"WDT_KEY is 8 bits, value {value:#x} is outside 0..255")
 
 
 class _Parser:
@@ -574,7 +575,7 @@ def _reject_message(code):
         )
     if re.search(r"\b(WDT_KEY|WDT_FEED)\b", code):
         return (
-            "WDT_KEY accepts only WDT_KEY = 0x5AU;, and WDT_FEED accepts only "
+            "WDT_KEY accepts only WDT_KEY = <0..255>;, and WDT_FEED accepts only "
             "WDT_FEED = (1U << KICK);. Reads and |= or &= are not supported"
         )
     return "statement does not match an accepted form"

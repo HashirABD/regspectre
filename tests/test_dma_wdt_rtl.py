@@ -168,3 +168,40 @@ async def test_replay_wdt_valid_feed_is_clean(dut):
     await clock.start()
     reports, text = await run_c_multi_source(dut, WDT_VALID_FEED_SNIPPET)
     assert reports == [], f"keyed WDT feed should be clean, got {text}"
+
+
+WRONG_KEY_SOURCE = "void wdt_wrong_key(void) {\n    WDT_KEY = 0x5BU;\n    WDT_FEED = (1U << KICK);\n}\n"
+ADDR_ZERO_SOURCE = "void dma_addr_zero(void) {\n    DMA_ADDR = 0U;\n    DMA_CTRL = (1U << ENABLE);\n}\n"
+KEY_THEN_ZERO_SOURCE = (
+    "void wdt_key_then_zero(void) {\n    WDT_KEY = 0x5AU;\n    WDT_KEY = 0x00U;\n    WDT_FEED = (1U << KICK);\n}\n"
+)
+
+
+@cocotb.test()
+async def test_replay_wrong_watchdog_key_leaves_window_closed(dut):
+    """WDT_KEY = 0x5BU does not open the window, so the feed on line 3 reports KICK bit 0 on line 3."""
+    clock = BusDriver(dut)
+    await clock.start()
+    reports, text = await run_c_multi_source(dut, WRONG_KEY_SOURCE)
+    got = [(r.register, r.bit, r.intended, r.actual, r.c_line) for r in reports]
+    assert got == [("WDT_FEED", 0, 1, 0, 3)], f"wrong-key feed reports: {got} {text}"
+
+
+@cocotb.test()
+async def test_replay_dma_addr_zero_then_enable_reports(dut):
+    """DMA_ADDR = 0U followed by an enable reports DMA_CTRL bit 0 on line 3."""
+    clock = BusDriver(dut)
+    await clock.start()
+    reports, text = await run_c_multi_source(dut, ADDR_ZERO_SOURCE)
+    got = [(r.register, r.bit, r.intended, r.actual, r.c_line) for r in reports]
+    assert got == [("DMA_CTRL", 0, 1, 0, 3)], f"addr-zero enable reports: {got} {text}"
+
+
+@cocotb.test()
+async def test_replay_zero_key_write_between_key_and_feed_closes_window(dut):
+    """A WDT_KEY = 0x00U write after the key closes the window, so the feed on line 4 reports."""
+    clock = BusDriver(dut)
+    await clock.start()
+    reports, text = await run_c_multi_source(dut, KEY_THEN_ZERO_SOURCE)
+    got = [(r.register, r.bit, r.intended, r.actual, r.c_line) for r in reports]
+    assert got == [("WDT_FEED", 0, 1, 0, 4)], f"key-then-zero feed reports: {got} {text}"
