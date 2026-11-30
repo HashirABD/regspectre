@@ -171,7 +171,7 @@ def test_snippets_return_all_entries_in_order(client):
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body, list)
-    assert len(body) == len(DEMO_SNIPPET_NAMES) == 8
+    assert len(body) == len(DEMO_SNIPPET_NAMES) == 12
     for item in body:
         assert isinstance(item, dict)
         assert set(item) == {"name", "source"}

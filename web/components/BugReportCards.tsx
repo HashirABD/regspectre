@@ -14,6 +14,10 @@ function fieldName(violation: Violation): string {
   if (violation.register === "UART_CTRL") {
     return CTRL_FIELDS[violation.bit] ?? "";
   }
+  if (violation.register === "UART_CMD") {
+    // Bit 0 is the write-only FLUSH bit. Bits 7:1 are reserved, named as in engine/regmap.py.
+    return violation.bit === 0 ? "FLUSH" : "reserved[" + violation.bit + "]";
+  }
   return "RDR[" + violation.bit + "]";
 }
 

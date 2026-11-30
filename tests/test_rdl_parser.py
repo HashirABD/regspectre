@@ -39,6 +39,14 @@ LEGACY_REGISTERS = {
         "width": 1,
         "bits": {0: ("ENABLE", "RW")},
     },
+    "UART_CMD": {
+        "addr": 0x40001014,
+        "width": 8,
+        "bits": {
+            0: ("FLUSH", "WO"),
+            **{i: (f"reserved[{i}]", "RSVD") for i in range(1, 8)},
+        },
+    },
 }
 
 
@@ -117,11 +125,16 @@ def test_systemrdl_compiler_agrees_with_regmap():
     for reg in top.children():
         bits = {}
         for field in reg.fields():
-            access = access_of(
-                field.get_property("sw"),
-                field.get_property("onwrite"),
-                field.get_property("onread"),
-            )
+            if field.inst_name.lower() == "reserved":
+                # RegSpectre deviation. A reserved field has no sw property, because systemrdl-compiler
+                # rejects sw = na. RegSpectre reads it as RSVD. Standard SystemRDL reads it as rw.
+                access = "RSVD"
+            else:
+                access = access_of(
+                    field.get_property("sw"),
+                    field.get_property("onwrite"),
+                    field.get_property("onread"),
+                )
             for index in range(field.low, field.high + 1):
                 name = field.inst_name if field.high == field.low else f"{field.inst_name}[{index}]"
                 bits[index] = (name, access)

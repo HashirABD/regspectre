@@ -474,3 +474,19 @@ Not proven: only one error type (unknown bit) was tried. Other error paths, erro
   - Pointer aliases to `UART_RDR` are not supported.
   - The four new snippets have a null replayed state, so no replayed-state note is shown for them.
   - No mutation harness exists yet for the lock or volatile classes.
+
+### Write-only (WO) and reserved (RSVD) bit misuse
+- **Scope:** Two checks only. A read of a WO bit that differs from what the firmware last wrote. A write of 1 to a reserved bit that reads back as 1. SystemRDL import wiring and DMA/watchdog are not part of this step.
+- **Schema:** `rtl/uart_ctrl.rdl` and `rtl/uart_ctrl.sv` add `UART_CMD` at 0x14. Bit 0 `FLUSH` is `sw = w` (WO) and reads 0. Bits 7:1 are `reserved[7:1]` with no `sw`, which RegSpectre reads as RSVD. `engine/regmap.py` adds `CMD_ADDR`.
+- **Design choice:** The RTL stores what software writes to reserved bits, so a 1 written there reads back as 1. Intended value of a reserved bit is 0. If an RTL masks reserved writes, the replay reports nothing for them. Confirm this choice before relying on the RSVD check.
+- **Parser and model:** `engine/c_parser.py` accepts `UART_CMD = (1U << FLUSH);`, `UART_CMD = (1U << BIT);` with BIT 0..7, `UART_CMD = 0U;`, and reads as declarations. It rejects bits above 7 and RMW forms. `engine/intended_model.py` gives WO bits the written value, RSVD bits 0, and adds `written_value`. `engine/detector.py` adds `detect_wo_reads` and `detect_rsvd_writes`.
+- **Runner:** `engine/demo.py` `run_c_multi_source` tracks the firmware's belief of UART_CMD. Reads are compared with that belief. Writes are checked with the bus value. `tests/snippet_run.py` routes any snippet that names a register other than UART_ISR to this runner.
+- **Snippets:** `WO_READ_BACK_SNIPPET` (bug) and `WO_WRITE_ONLY_SNIPPET` (control). `RSVD_WRITE_ONE_SNIPPET` (bug) and `RSVD_WRITE_ZERO_SNIPPET` (control). The demo set is now 12 snippets. Wired into `web/lib/reader.ts` (`DEMO_NAMES`, `UART_CMD` as a report register, width 8), `web/components/ExampleCards.tsx`, `web/components/BugReportCards.tsx`, and `web/app/overview/page.tsx`.
+- **Systemrdl cross-check:** `systemrdl-compiler` rejects `sw = na;`, so the real RDL names the reserved field `reserved`. The cross-check in `tests/test_rdl_parser.py` maps that field to RSVD as a documented deviation, because standard SystemRDL reads it as rw.
+- **Snapshot:** `web/public/demo_snapshot.json` was regenerated with 12 records. The first eight keep their earlier reports. SHA-256 is `8505d512c7f51a209adea9e52ec6fea778b5c0c06baaeaf1b23a94bd6b584b55`.
+- **Verification:** `python -m pytest -q tests/` passes 402 tests. `make -C tests` passes 62/62 (Icarus Verilog 12.0, cocotb 2.1.0). `npx tsc --noEmit` is clean. `npm test` passes 152/152. `python tests/mutate_isr.py` prints `ALL CHECKS AS EXPECTED`.
+- **Limits:**
+  - The WO check covers only direct reads. A read-modify-write of a WO register is not checked.
+  - The WO belief starts at 0 for each replay and follows only the firmware's writes.
+  - The RSVD check needs the RTL to store reserved bits. A masked reserved bit is not reported.
+  - `README.md` still says the project has four bug classes. Those are the four from the project scope. WO and RSVD are not counted in that text.

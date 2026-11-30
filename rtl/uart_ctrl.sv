@@ -17,16 +17,19 @@ reg [3:0] isr;   // UART_ISR bits 3:0
 reg [7:0] rdr;   // UART_RDR bits 7:0
 reg       ctrl;     // UART_CTRL bit 0 ENABLE, written only inside an unlock window
 reg       unlocked; // UART_LOCK UNLOCKED: 1 after the unlock key, until the next bus write
+reg [7:1] cmd_rsvd; // UART_CMD reserved bits 7:1, stored as written. Bit 0 (FLUSH) is write-only.
 
 localparam [31:0] ISR_ADDR  = 32'h40001004;
 localparam [31:0] RDR_ADDR  = 32'h40001008;
 localparam [31:0] LOCK_ADDR = 32'h4000100C;
 localparam [31:0] CTRL_ADDR = 32'h40001010;
 localparam [7:0]  UNLOCK_KEY = 8'hA5;
+localparam [31:0] CMD_ADDR = 32'h40001014;
 wire sel_isr = (addr == ISR_ADDR);
 wire sel_rdr = (addr == RDR_ADDR);
 wire sel_lock = (addr == LOCK_ADDR);
 wire sel_ctrl = (addr == CTRL_ADDR);
+wire sel_cmd = (addr == CMD_ADDR);
 // The unlock key opens the window. Any other bus write closes it, so the window covers the next write only.
 wire key_write = we & sel_lock & (wdata[7:0] == UNLOCK_KEY);
 
@@ -36,6 +39,7 @@ always @(*) begin
   else if (sel_rdr) rdata = {24'b0, rdr};
   else if (sel_lock) rdata = {31'b0, unlocked};
   else if (sel_ctrl) rdata = {31'b0, ctrl};
+  else if (sel_cmd) rdata = {24'b0, cmd_rsvd, 1'b0}; // bit 0 (FLUSH, WO) always reads 0
   else              rdata = 32'b0;
 end
 
@@ -64,6 +68,7 @@ always @(posedge clk or negedge rst_n) begin
     rdr <= 8'd0;
     ctrl <= 1'b0;
     unlocked <= 1'b0;
+    cmd_rsvd <= 7'd0;
   end else begin
     isr <= isr_next;
     rdr <= rdr_next;
@@ -71,6 +76,8 @@ always @(posedge clk or negedge rst_n) begin
     if (we & sel_ctrl & unlocked) ctrl <= wdata[0];
     if (key_write) unlocked <= 1'b1;
     else if (we) unlocked <= 1'b0;
+    // A write to UART_CMD stores its reserved bits as written. The FLUSH bit has no storage.
+    if (we & sel_cmd) cmd_rsvd <= wdata[7:1];
   end
 end
 

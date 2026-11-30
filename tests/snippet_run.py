@@ -65,7 +65,7 @@ async def replay_runs(dut):
         trace = {}
         if any(op.reg == "UART_RDR" for op in ops):
             reports, text = await run_c_rdr_source(dut, source, seed=None, trace=trace)
-        elif any(op.via or op.reg in ("UART_LOCK", "UART_CTRL") for op in ops):
+        elif any(op.via or op.reg != "UART_ISR" for op in ops):
             reports, text = await run_c_multi_source(dut, source, trace=trace)
         else:
             reports, text = await run_c_source(dut, source, seed=None, trace=trace)

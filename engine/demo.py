@@ -11,10 +11,11 @@ import sys
 from engine.bus_driver import BusDriver
 from engine.c_parser import parse
 from engine.detector import (
-    detect_lock_violations, detect_rdr_double_reads, detect_stale_reads, detect_violations,
+    detect_lock_violations, detect_rdr_double_reads, detect_rsvd_writes, detect_stale_reads,
+    detect_violations, detect_wo_reads,
 )
-from engine.intended_model import lock_window_before, reused_reads
-from engine.regmap import CTRL_ADDR, ISR_ADDR, LOCK_ADDR, RDR_ADDR
+from engine.intended_model import intended_state, lock_window_before, reused_reads, written_value
+from engine.regmap import CMD_ADDR, CTRL_ADDR, ISR_ADDR, LOCK_ADDR, RDR_ADDR
 from engine.report import reports_to_json
 from engine.replayed_state import isr_replayed_state, rdr_replayed_state
 from engine.snippets import (
@@ -216,7 +217,9 @@ async def run_c_rdr_source(dut, source, seed=None, trace=None, post_probe=None, 
 # after the first read of the replay. A volatile read sees it, and a reused read does not.
 ALIAS_EVENT = 0b0100
 
-_ADDR_BY_REG = {"UART_ISR": ISR_ADDR, "UART_CTRL": CTRL_ADDR, "UART_LOCK": LOCK_ADDR}
+_ADDR_BY_REG = {
+    "UART_ISR": ISR_ADDR, "UART_CTRL": CTRL_ADDR, "UART_LOCK": LOCK_ADDR, "UART_CMD": CMD_ADDR,
+}
 
 
 async def run_c_multi_source(dut, source, trace=None):
@@ -248,6 +251,9 @@ async def run_c_multi_source(dut, source, trace=None):
     reports = []
     ops_trace = []
     loaded = {}
+    # Firmware's belief of the UART_CMD register after each write, from intended_state. A
+    # write-only bit reads 0 on the RTL, so this, not the bus, is what a read is compared with.
+    believed = {}
     handler = None
     for index, op in enumerate(ops):
         if op.handler != handler:
@@ -260,9 +266,10 @@ async def run_c_multi_source(dut, source, trace=None):
                 fresh = await bus.peek(addr)
                 reports.extend(detect_stale_reads([(op, cached, fresh, bus.cycle)]))
             else:
-                value, _ = await bus.read(addr)
+                value, read_cycle = await bus.read(addr)
                 if op.via and not op.volatile:
                     loaded[op.reg] = value
+                reports.extend(detect_wo_reads(op, believed.get(op.reg, 0), value, read_cycle))
             if stimulus_pending:
                 dut.hw_set.value = ALIAS_EVENT
                 await bus.idle(1)
@@ -277,6 +284,9 @@ async def run_c_multi_source(dut, source, trace=None):
             pre, _, cycle = await bus.rmw(addr, op.mask, op.mode)
         actual, _ = await bus.read(addr)
         loaded.pop(op.reg, None)
+        if op.reg == "UART_CMD":
+            reports.extend(detect_rsvd_writes(op, written_value(op, pre), actual, cycle))
+            believed[op.reg] = intended_state(op, believed.get(op.reg, 0))
         if op.reg == "UART_ISR":
             reports.extend(detect_violations(op, pre=pre, actual=actual, cycle=cycle))
         elif op.reg == "UART_CTRL":

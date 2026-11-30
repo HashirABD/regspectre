@@ -147,6 +147,77 @@ def detect_stale_reads(events):
     return reports
 
 
+def detect_wo_reads(op, expected, actual, cycle):
+    """Return one Violation_Report per write-only bit whose read differs from the firmware's last write.
+
+    op is a READ of a register that has WO bits. expected is the register value the firmware
+    last wrote to those bits, from intended_state. actual is the value the read returned. A
+    write-only bit reads 0 on the RTL, so a bit the firmware wrote as 1 and then read is reported
+    with intended 1 and actual 0. Registers with no WO bits, and writes, return an empty list.
+    """
+    if op.kind != KIND_READ:
+        return []
+    width = REGISTERS[op.reg]["width"]
+    full = (1 << width) - 1
+    if not 0 <= expected <= full or not 0 <= actual <= full:
+        raise ValueError(f"value does not fit in {width} bits of {op.reg}")
+    if cycle < 0:
+        raise ValueError(f"cycle must be >= 0, got {cycle}")
+    reports = []
+    for bit in range(width):
+        if bit_type(op.reg, bit) != "WO":
+            continue
+        intended_bit = (expected >> bit) & 1
+        actual_bit = (actual >> bit) & 1
+        if intended_bit != actual_bit:
+            reports.append(
+                Violation_Report(
+                    register=op.reg,
+                    bit=bit,
+                    intended=intended_bit,
+                    actual=actual_bit,
+                    cycle=cycle,
+                    c_line=op.c_line,
+                )
+            )
+    return reports
+
+
+def detect_rsvd_writes(op, written, actual, cycle):
+    """Return one Violation_Report per reserved bit that was written as 1 and reads back as 1.
+
+    op is a WRITE or RMW. written is the value the firmware put on the bus, from
+    intended_model.written_value. actual is the register value read back after the commit.
+    A reserved bit has Intended_State 0, so a bit that is 1 in both written and actual is
+    reported with intended 0 and actual 1. A reserved bit that the RTL masks reads 0 and is not
+    reported. Reads return an empty list.
+    """
+    if op.kind not in (KIND_WRITE, KIND_RMW):
+        return []
+    width = REGISTERS[op.reg]["width"]
+    full = (1 << width) - 1
+    if not 0 <= written <= full or not 0 <= actual <= full:
+        raise ValueError(f"value does not fit in {width} bits of {op.reg}")
+    if cycle < 0:
+        raise ValueError(f"cycle must be >= 0, got {cycle}")
+    reports = []
+    for bit in range(width):
+        if bit_type(op.reg, bit) != "RSVD":
+            continue
+        if ((written >> bit) & 1) == 1 and ((actual >> bit) & 1) == 1:
+            reports.append(
+                Violation_Report(
+                    register=op.reg,
+                    bit=bit,
+                    intended=0,
+                    actual=1,
+                    cycle=cycle,
+                    c_line=op.c_line,
+                )
+            )
+    return reports
+
+
 def detect_rdr_double_reads(reads):
     """Return the Violation_Reports for second UART_RDR reads inside each handler.
 

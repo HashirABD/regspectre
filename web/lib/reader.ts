@@ -10,11 +10,16 @@ export const DEMO_NAMES: readonly string[] = [
   "LOCK_UNLOCK_SNIPPET",
   "VOLATILE_STALE_READ_SNIPPET",
   "VOLATILE_READ_SNIPPET",
+  "WO_READ_BACK_SNIPPET",
+  "WO_WRITE_ONLY_SNIPPET",
+  "RSVD_WRITE_ONE_SNIPPET",
+  "RSVD_WRITE_ZERO_SNIPPET",
 ];
 
 const ISR_WIDTH = 4;
 const RDR_WIDTH = 8;
 const CTRL_WIDTH = 1;
+const CMD_WIDTH = 8;
 const MAX_MESSAGE_CHARS = 500;
 const CREATED_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -72,14 +77,17 @@ function isRegister(value: unknown): value is Register {
 }
 
 function isReportRegister(value: unknown): value is ReportRegister {
-  return value === "UART_ISR" || value === "UART_RDR" || value === "UART_CTRL";
+  return value === "UART_ISR" || value === "UART_RDR" || value === "UART_CTRL" || value === "UART_CMD";
 }
 
 function widthOf(register: ReportRegister): number {
   if (register === "UART_ISR") {
     return ISR_WIDTH;
   }
-  return register === "UART_CTRL" ? CTRL_WIDTH : RDR_WIDTH;
+  if (register === "UART_CTRL") {
+    return CTRL_WIDTH;
+  }
+  return register === "UART_CMD" ? CMD_WIDTH : RDR_WIDTH;
 }
 
 // Backend text is shown as plain text only. Newlines become spaces, and the text is cut to 500 characters.

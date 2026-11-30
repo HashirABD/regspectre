@@ -8,7 +8,8 @@ For an operation that names bit mask M and writes value W:
 - Bits outside M keep their pre value.
 - Bits inside M of type W1C: 0 if W has the bit set, else pre (write-0 is a no-op).
 - Bits inside M of type RO or RTC: pre. Writes to these bits have no effect.
-- Bits inside M of type RW: the written bit W. This is UART_CTRL ENABLE.
+- Bits inside M of type RW or WO: the written bit W. The RW bit is UART_CTRL ENABLE. The WO bit is UART_CMD FLUSH.
+- Bits inside M of type RSVD: 0. Software must write reserved bits as 0.
 
 Direct assignment (WRITE): M is the written value, so W = M.
 RMW SET (|=): W = pre | M.
@@ -23,6 +24,8 @@ from engine.regmap import REGISTERS, UNLOCK_KEY, bit_type
 W1C = "W1C"
 RTC = "RTC"
 RW = "RW"
+WO = "WO"
+RSVD = "RSVD"
 
 
 def _written_value(op, pre, full):
@@ -58,9 +61,21 @@ def intended_state(op, pre):
         kind = bit_type(op.reg, i)
         if kind == W1C and (written >> i) & 1:
             result &= ~(1 << i)
-        elif kind == RW:
+        elif kind in (RW, WO):
             result = (result & ~(1 << i)) | (written & (1 << i))
+        elif kind == RSVD:
+            result &= ~(1 << i)
     return result
+
+
+def written_value(op, pre):
+    """Return the value the firmware puts on the bus for a WRITE or RMW op on pre.
+
+    For a WRITE this is the mask. For an RMW it is pre | mask (SET) or pre & ~mask (CLR),
+    using the bus value pre. Bits outside the register width are dropped.
+    """
+    width = REGISTERS[op.reg]["width"]
+    return _written_value(op, pre, (1 << width) - 1)
 
 
 def lock_window_before(ops, index):

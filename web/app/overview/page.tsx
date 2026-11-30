@@ -71,6 +71,26 @@ export default function OverviewPage() {
               VOLATILE_STALE_READ_SNIPPET, control: VOLATILE_READ_SNIPPET
             </p>
           </article>
+          <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Read of a write-only bit</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              FLUSH in UART_CMD is write-only, so it reads 0. Reading it after a write reports the bit the firmware
+              set and the value the register returned.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              WO_READ_BACK_SNIPPET, control: WO_WRITE_ONLY_SNIPPET
+            </p>
+          </article>
+          <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Write 1 to a reserved bit</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              Reserved bits 7:1 of UART_CMD must be written 0. A 1 written there reads back as 1, and the report names
+              the bit.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              RSVD_WRITE_ONE_SNIPPET, control: RSVD_WRITE_ZERO_SNIPPET
+            </p>
+          </article>
         </section>
       </main>
     </div>

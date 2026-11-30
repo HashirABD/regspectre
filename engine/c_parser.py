@@ -60,7 +60,7 @@ _TOKEN_RE = re.compile(
 NO_HANDLER = "no handler definition: a User_Snippet must contain void NAME(void) { ... }"
 OUTSIDE = "statement outside a handler definition"
 BOTH_REGISTERS = (
-    "a User_Snippet may name only UART_ISR, only UART_RDR, or only UART_LOCK with UART_CTRL"
+    "a User_Snippet may name only UART_ISR, only UART_RDR, only UART_LOCK with UART_CTRL, or only UART_CMD"
 )
 BLOCK_COMMENT = "block comments must open and close on the same line"
 NESTED = "handler definitions cannot be nested"
@@ -73,14 +73,16 @@ W = r"(?:TX_DONE|PARITY_ERR|OVERRUN_ERR)"
 FORM_ASSIGN   = re.compile(r"UART_ISR\s*=\s*\(\s*1U\s*<<\s*" + W + r"\s*\)\s*;")
 FORM_OR       = re.compile(r"UART_ISR\s*\|=\s*\(\s*1U\s*<<\s*" + W + r"\s*\)\s*;")
 FORM_AND      = re.compile(r"UART_ISR\s*&=\s*~\s*\(\s*1U\s*<<\s*" + W + r"\s*\)\s*;")
-FORM_DECL     = re.compile(r"(?:uint8_t|uint32_t)\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR)\s*;")
+FORM_DECL     = re.compile(r"(?:uint8_t|uint32_t)\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR|CMD)\s*;")
+# UART_CMD writes: a set of one bit by name (FLUSH) or by index (0..7), or a clear to 0.
+FORM_CMD_WRITE = re.compile(r"UART_CMD\s*=\s*(?:\(\s*1U\s*<<\s*(?:FLUSH|[0-9]{1,2})\s*\)|0[uU]?)\s*;")
 HANDLER_OPEN  = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{")
 HANDLER_EMPTY = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{\s*\}")
 
 RDR_WRITE      = re.compile(r"UART_RDR\s*[|&]?=")
 ISR_WRITE      = re.compile(r"UART_ISR\s*[|&]?=")
-REG_DECL_OTHER = re.compile(r"\w+\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR)\s*;")
-REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR|UART_LOCK|UART_CTRL)\b")
+REG_DECL_OTHER = re.compile(r"\w+\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR|CMD)\s*;")
+REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR|UART_LOCK|UART_CTRL|UART_CMD)\b")
 ADDR_LITERAL   = re.compile(r"0[xX][0-9A-Fa-f]+")
 # Register sets a snippet may name. Each one is listed in full, so a snippet naming one of
 # them and nothing else is accepted.
@@ -88,6 +90,7 @@ ALLOWED_REGISTER_SETS = (
     frozenset({"UART_ISR"}),
     frozenset({"UART_RDR"}),
     frozenset({"UART_LOCK", "UART_CTRL"}),
+    frozenset({"UART_CMD"}),
 )
 _ALIAS_TYPE = r"(?:uint8_t|uint32_t)"
 _ENABLE_OR_ISR_BIT = r"(?:TX_DONE|PARITY_ERR|OVERRUN_ERR|ENABLE)"
@@ -460,6 +463,10 @@ class _Parser:
             index = _num_value(ref)
             if index > 31:
                 raise ParseError(ref.line, f"bit index {ref.text} is outside 0..31")
+            if reg == "UART_CMD" and index >= REGISTERS[reg]["width"]:
+                raise ParseError(
+                    ref.line, f"bit index {ref.text} is outside UART_CMD bits 0..{REGISTERS[reg]['width'] - 1}"
+                )
         elif ref.kind == "ID":
             self._next()
             try:
@@ -522,6 +529,11 @@ def _reject_message(code):
         return "UART_LOCK accepts only the unlock key, written as UART_LOCK = 0xA5U;"
     if re.search(r"\bUART_CTRL\b", code):
         return "UART_CTRL accepts only UART_CTRL = (1U << ENABLE); after UART_LOCK = 0xA5U;"
+    if re.search(r"\bUART_CMD\b", code):
+        return (
+            "UART_CMD accepts only UART_CMD = (1U << FLUSH);, UART_CMD = (1U << BIT); "
+            "with BIT 0..7, or UART_CMD = 0U;, and reads as uint8_t or uint32_t declarations"
+        )
     return "statement does not match an accepted form"
 
 
@@ -584,6 +596,7 @@ def _scan_lines(lines):
         accepted = (
             FORM_ASSIGN, FORM_OR, FORM_AND, FORM_DECL, FORM_LOCK_KEY, FORM_CTRL_SET,
             FORM_ALIAS_DECL, FORM_ALIAS_READ, FORM_ALIAS_ASSIGN, FORM_ALIAS_OR, FORM_ALIAS_AND,
+            FORM_CMD_WRITE,
         )
         if any(p.fullmatch(code) for p in accepted):
             continue

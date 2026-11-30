@@ -10,6 +10,10 @@ DEMO_SNIPPET_NAMES = (
     "LOCK_UNLOCK_SNIPPET",
     "VOLATILE_STALE_READ_SNIPPET",
     "VOLATILE_READ_SNIPPET",
+    "WO_READ_BACK_SNIPPET",
+    "WO_WRITE_ONLY_SNIPPET",
+    "RSVD_WRITE_ONE_SNIPPET",
+    "RSVD_WRITE_ZERO_SNIPPET",
 )
 # Interrupt handler that sets TX_DONE with a read-modify-write. This is the bug.
 ISR_RMW_SNIPPET = """void uart_isr(void) {
@@ -60,6 +64,29 @@ VOLATILE_READ_SNIPPET = """void uart_isr_fresh(void) {
     uint32_t second = *isr;
 }
 """
+# Sets the write-only FLUSH bit of UART_CMD, then reads UART_CMD back. A write-only bit reads 0,
+# so the firmware sees a value that differs from what it wrote. This is the write-only read bug.
+WO_READ_BACK_SNIPPET = """void uart_cmd_readback(void) {
+    UART_CMD = (1U << FLUSH);
+    uint32_t after = UART_CMD;
+}
+"""
+# Sets the same write-only FLUSH bit and never reads the register back. This form is safe.
+WO_WRITE_ONLY_SNIPPET = """void uart_cmd_flush(void) {
+    UART_CMD = (1U << FLUSH);
+}
+"""
+# Writes 1 to reserved bit 3 of UART_CMD. Software must write reserved bits as 0, and the RTL
+# stores this one, so it reads back as 1. This is the reserved-bit bug.
+RSVD_WRITE_ONE_SNIPPET = """void uart_cmd_reserved(void) {
+    UART_CMD = (1U << 3);
+}
+"""
+# Writes 0 to every bit of UART_CMD, so no reserved bit is set. This form is safe.
+RSVD_WRITE_ZERO_SNIPPET = """void uart_cmd_clear(void) {
+    UART_CMD = 0U;
+}
+"""
 DEMO_SOURCES = (
     ("ISR_RMW_SNIPPET", ISR_RMW_SNIPPET),
     ("ISR_DIRECT_SNIPPET", ISR_DIRECT_SNIPPET),
@@ -69,4 +96,8 @@ DEMO_SOURCES = (
     ("LOCK_UNLOCK_SNIPPET", LOCK_UNLOCK_SNIPPET),
     ("VOLATILE_STALE_READ_SNIPPET", VOLATILE_STALE_READ_SNIPPET),
     ("VOLATILE_READ_SNIPPET", VOLATILE_READ_SNIPPET),
+    ("WO_READ_BACK_SNIPPET", WO_READ_BACK_SNIPPET),
+    ("WO_WRITE_ONLY_SNIPPET", WO_WRITE_ONLY_SNIPPET),
+    ("RSVD_WRITE_ONE_SNIPPET", RSVD_WRITE_ONE_SNIPPET),
+    ("RSVD_WRITE_ZERO_SNIPPET", RSVD_WRITE_ZERO_SNIPPET),
 )

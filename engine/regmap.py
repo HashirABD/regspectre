@@ -19,6 +19,7 @@ ISR_ADDR = REGISTERS["UART_ISR"]["addr"]
 RDR_ADDR = REGISTERS["UART_RDR"]["addr"]
 LOCK_ADDR = REGISTERS["UART_LOCK"]["addr"]
 CTRL_ADDR = REGISTERS["UART_CTRL"]["addr"]
+CMD_ADDR = REGISTERS["UART_CMD"]["addr"]
 
 # A bus write to UART_LOCK with this value (bits 7:0) opens the unlock window. The window covers
 # the next bus write only. Any other bus write closes it. Mirrors rtl/uart_ctrl.sv.

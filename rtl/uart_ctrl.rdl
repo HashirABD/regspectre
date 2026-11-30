@@ -56,4 +56,18 @@ addrmap uart_ctrl {
             sw = rw;
         } ENABLE[0:0] = 0;
     } UART_CTRL @ 0x10;
+
+    // Bit 0 is write-only: reads return 0. Bits 7:1 are reserved. Software must write them as 0.
+    // The name is reserved and there is no sw property. RegSpectre reads that as RSVD. systemrdl-compiler
+    // rejects sw = na, and standard SystemRDL reads this field as rw.
+    reg {
+        name = "UART command";
+        field {
+            name = "Flush";
+            sw = w;
+        } FLUSH[0:0] = 0;
+        field {
+            name = "Reserved";
+        } reserved[7:1] = 0;
+    } UART_CMD @ 0x14;
 };

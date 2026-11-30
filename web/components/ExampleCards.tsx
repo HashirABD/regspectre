@@ -25,6 +25,16 @@ const EXAMPLES = [
     title: "Stale read without volatile",
     description: "A second read through a non-volatile pointer reuses the first value and misses a bit set in between.",
   },
+  {
+    name: "WO_READ_BACK_SNIPPET",
+    title: "Read of a write-only bit",
+    description: "FLUSH in UART_CMD is write-only and reads 0, so reading it back does not return the written 1.",
+  },
+  {
+    name: "RSVD_WRITE_ONE_SNIPPET",
+    title: "Write 1 to a reserved bit",
+    description: "Reserved bit 3 of UART_CMD must be written 0. Writing 1 leaves it set on readback.",
+  },
 ];
 
 export function ExampleCards(props: { onSelect: (name: string) => void }) {
