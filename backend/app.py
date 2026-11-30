@@ -12,6 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.rdl_import import active_regmap, import_rdl, validate_import_request
 from backend.validation import ErrorReply, validate_run_request
 from engine.sim_runner import (
     SimulationBusy,
@@ -54,6 +55,23 @@ async def get_status():
 @app.get("/api/snippets")
 async def get_snippets():
     return [{"name": name, "source": source} for name, source in DEMO_SOURCES]
+
+
+@app.get("/api/regmap")
+async def get_regmap():
+    return active_regmap()
+
+
+@app.post("/api/regmap/import")
+async def post_regmap_import(request: Request):
+    raw = await request.body()
+    checked = validate_import_request(raw)
+    if isinstance(checked, ErrorReply):
+        return JSONResponse(checked.body, status_code=checked.status)
+    result = import_rdl(checked)
+    if isinstance(result, ErrorReply):
+        return JSONResponse(result.body, status_code=result.status)
+    return result
 
 
 @app.post("/api/run")

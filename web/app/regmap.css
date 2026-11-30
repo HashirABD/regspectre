@@ -1,0 +1,57 @@
+/* Register map page: panel layout, import textarea, and the WO and RSVD access badges. */
+.regmap-page {
+  display: grid;
+  gap: 16px;
+  padding: 0 16px 16px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.regmap-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.regmap-heading {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 8px 0 0;
+}
+
+.regmap-note {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 0;
+}
+
+.regmap-error {
+  color: var(--bug);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.regmap-input {
+  font-family: var(--font-code), ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+  resize: vertical;
+}
+
+.regmap-input:disabled {
+  opacity: 0.6;
+}
+
+.badge-wo {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.badge-rsvd {
+  color: var(--text-muted);
+  border-color: var(--border);
+}

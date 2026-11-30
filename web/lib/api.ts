@@ -1,5 +1,6 @@
 import { BACKEND_URL, RUN_TIMEOUT_MS, STATUS_TIMEOUT_MS } from "./config";
 import type { RunOutcome } from "./runState";
+import type { RawResponse } from "./regmap";
 
 // Result of GET /api/status (design 6.3). Any HTTP response counts as reachable, whatever its status.
 export type StatusOutcome = { kind: "reachable"; busy: boolean } | { kind: "unreachable" };
@@ -64,6 +65,33 @@ export async function fetchSnippets(): Promise<string | null> {
       return null;
     }
     return await response.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// GET /api/regmap. Returns the status and body, or null when no HTTP answer arrived.
+export async function fetchRegMap(): Promise<RawResponse | null> {
+  return requestRaw(`${BACKEND_URL}/api/regmap`, { method: "GET" });
+}
+
+// POST /api/regmap/import with the pasted SystemRDL text. Returns the status and body, or null when no HTTP answer arrived.
+export async function postRegMapImport(rdl: string): Promise<RawResponse | null> {
+  return requestRaw(`${BACKEND_URL}/api/regmap/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rdl }),
+  });
+}
+
+async function requestRaw(url: string, init: RequestInit): Promise<RawResponse | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STATUS_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    return { status: response.status, text: await response.text() };
   } catch {
     return null;
   } finally {

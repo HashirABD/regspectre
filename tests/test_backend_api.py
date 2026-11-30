@@ -18,6 +18,7 @@ import engine.sim_runner
 import engine.snapshot
 from backend.validation import USER_SNIPPET, count_lines
 from engine.sim_runner import SimulationBusy, SimulationFailed, SimulationTimeout
+from engine.regmap import REGISTERS
 from engine.snippets import DEMO_SNIPPET_NAMES, DEMO_SOURCES
 
 FAKE_REPORT = '[\n  {"register": "UART_ISR", "bit": 3}\n]\n'
@@ -69,6 +70,14 @@ def _post_json(client, body):
 
 def _post_raw(client, raw):
     return client.post("/api/run", content=raw, headers={"Content-Type": "application/json"})
+
+
+def _post_regmap_json(client, body):
+    return client.post("/api/regmap/import", json=body)
+
+
+def _post_regmap_raw(client, raw):
+    return client.post("/api/regmap/import", content=raw, headers={"Content-Type": "application/json"})
 
 
 def _cors_preflight(client, origin):
@@ -351,3 +360,130 @@ def test_u2028_counts_as_one_line_and_is_accepted(client, fake):
     response = _post_raw(client, json.dumps({"c_source": U2028_SOURCE}).encode("utf-8"))
     assert response.status_code == 200
     assert len(calls) == 1
+
+
+# SystemRDL register-map import. The imported map is for inspection only, and no test here runs a simulation.
+
+REGMAP_VALID_RDL = """addrmap demo {
+    default regwidth = 32;
+    default accesswidth = 32;
+    reg {
+        field { sw = rw; onwrite = woclr; } EVT[0:0] = 0;
+        field { sw = r; } READY[1:1] = 0;
+        field { sw = r; onread = rclr; } DATA[3:2] = 0;
+        field { sw = w; } KICK[4:4] = 0;
+        field { } reserved[7:5] = 0;
+    } DEMO @ 0x0;
+};
+"""
+REGMAP_INVALID_BODIES = [
+    b"{not json",
+    b"[]",
+    b'{"rdl": 5}',
+    b"{}",
+    b'{"rdl": "addrmap x {};", "extra": 1}',
+    b'{"text": "addrmap x {};"}',
+]
+
+
+def test_regmap_get_returns_the_rdl_registers_with_the_engine_map_addresses(client):
+    response = client.get("/api/regmap")
+    assert response.status_code == 200
+    by_name = {reg["name"]: reg for reg in response.json()["registers"]}
+    assert list(by_name) == ["UART_ISR", "UART_RDR", "UART_LOCK", "UART_CTRL", "UART_CMD"]
+    for name, reg in REGISTERS.items():
+        assert by_name[name]["addr"] == reg["addr"]
+        assert by_name[name]["width"] == reg["width"]
+        assert [(b["index"], b["name"], b["access"]) for b in by_name[name]["bits"]] == [
+            (index, bit_name, access) for index, (bit_name, access) in sorted(reg["bits"].items())
+        ]
+
+
+def test_regmap_get_covers_every_access_type(client):
+    response = client.get("/api/regmap")
+    accesses = {bit["access"] for reg in response.json()["registers"] for bit in reg["bits"]}
+    assert accesses == {"W1C", "RO", "RTC", "RW", "WO", "RSVD"}
+
+
+def test_regmap_get_flush_is_wo_and_reserved_bits_are_rsvd(client):
+    cmd = next(reg for reg in client.get("/api/regmap").json()["registers"] if reg["name"] == "UART_CMD")
+    assert cmd["bits"][0] == {"index": 0, "name": "FLUSH", "access": "WO"}
+    assert cmd["bits"][1] == {"index": 1, "name": "reserved[1]", "access": "RSVD"}
+
+
+def test_regmap_import_valid_rdl_returns_the_parsed_registers(client, fake):
+    calls = fake()
+    response = _post_regmap_json(client, {"rdl": REGMAP_VALID_RDL})
+    assert response.status_code == 200
+    registers = response.json()["registers"]
+    assert [reg["name"] for reg in registers] == ["DEMO"]
+    assert registers[0]["addr"] == 0x40001000
+    assert registers[0]["width"] == 8
+    assert [(b["index"], b["name"], b["access"]) for b in registers[0]["bits"]] == [
+        (0, "EVT", "W1C"),
+        (1, "READY", "RO"),
+        (2, "DATA[2]", "RTC"),
+        (3, "DATA[3]", "RTC"),
+        (4, "KICK", "WO"),
+        (5, "reserved[5]", "RSVD"),
+        (6, "reserved[6]", "RSVD"),
+        (7, "reserved[7]", "RSVD"),
+    ]
+    assert calls == []
+
+
+def test_regmap_import_of_an_addrmap_with_no_regs_returns_an_empty_list(client):
+    response = _post_regmap_json(client, {"rdl": "addrmap empty {\n    default regwidth = 32;\n};\n"})
+    assert response.status_code == 200
+    assert response.json() == {"registers": []}
+
+
+def test_regmap_import_unsupported_sw_value_returns_422_with_its_line(client, fake):
+    calls = fake()
+    text = REGMAP_VALID_RDL.replace("sw = w;", "sw = q;")
+    response = _post_regmap_json(client, {"rdl": text})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"] == "rdl_error"
+    assert body["line"] == 8
+    assert "unsupported sw value 'q'" in body["message"]
+    assert calls == []
+
+
+def test_regmap_import_structure_error_returns_422_with_its_line(client):
+    response = _post_regmap_json(client, {"rdl": "addrmap demo {\n    default regwidth = 32;\n    @\n};\n"})
+    assert response.status_code == 422
+    assert response.json()["error"] == "rdl_error"
+    assert response.json()["line"] == 3
+    assert "expected a property or reg inside addrmap" in response.json()["message"]
+
+
+def test_regmap_import_lexer_error_returns_422_with_line_split_from_message(client):
+    response = _post_regmap_json(client, {"rdl": "addrmap demo { ! }"})
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": "rdl_error",
+        "line": 1,
+        "message": "unexpected character '!'",
+    }
+
+
+@pytest.mark.parametrize("raw", REGMAP_INVALID_BODIES)
+def test_regmap_import_malformed_body_returns_400_invalid_request(client, fake, raw):
+    calls = fake()
+    response = _post_regmap_raw(client, raw)
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request"}
+    assert calls == []
+
+
+def test_regmap_import_text_over_16384_bytes_returns_too_large(client):
+    response = _post_regmap_json(client, {"rdl": " " * 16385})
+    assert response.status_code == 400
+    assert response.json() == {"error": "too_large"}
+
+
+def test_regmap_import_text_of_exactly_16384_bytes_is_parsed(client):
+    response = _post_regmap_json(client, {"rdl": " " * 16384})
+    assert response.status_code == 422
+    assert response.json()["error"] == "rdl_error"

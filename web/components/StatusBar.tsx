@@ -12,7 +12,7 @@ const PILLS: Record<ConnectionState, { label: string; className: string }> = {
   idle: { label: "Not checked", className: "pill pill-muted" },
 };
 
-export function StatusBar(props: { connection: ConnectionState; current: "studio" | "overview" }) {
+export function StatusBar(props: { connection: ConnectionState; current: "studio" | "overview" | "regmap" }) {
   const pill = PILLS[props.connection];
   return (
     <header className="status-bar">
@@ -32,6 +32,9 @@ export function StatusBar(props: { connection: ConnectionState; current: "studio
         </Link>
         <Link href="/overview" className="nav-link" aria-current={props.current === "overview" ? "page" : undefined}>
           Overview
+        </Link>
+        <Link href="/regmap" className="nav-link" aria-current={props.current === "regmap" ? "page" : undefined}>
+          Register map
         </Link>
       </nav>
     </header>
