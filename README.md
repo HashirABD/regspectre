@@ -10,7 +10,7 @@ Built with Kiro for Kiroween 2026.
 
 ## Studio screenshot
 
-A screenshot of the Studio is not yet captured. Once it is, it will be saved as `docs/studio_screenshot.png` and shown here.
+![RegSpectre Studio showing UART_ISR bit 3 OVERRUN_ERR violation](docs/studio_screenshot.png)
 
 ## How it works
 
