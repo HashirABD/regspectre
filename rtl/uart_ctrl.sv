@@ -18,6 +18,10 @@ reg [7:0] rdr;   // UART_RDR bits 7:0
 reg       ctrl;     // UART_CTRL bit 0 ENABLE, written only inside an unlock window
 reg       unlocked; // UART_LOCK UNLOCKED: 1 after the unlock key, until the next bus write
 reg [7:1] cmd_rsvd; // UART_CMD reserved bits 7:1, stored as written. Bit 0 (FLUSH) is write-only.
+reg [7:0] dma_addr; // DMA_ADDR buffer pointer, stored as written
+reg       dma_en;   // DMA_CTRL ENABLE. A 1 is refused while dma_addr is 0.
+reg       wdt_armed; // WDT feed window: 1 only after a WDT_KEY write of 0x5A, for the next bus write
+reg       wdt_kick;  // WDT_FEED KICK: 1 only when the last bus write was an accepted feed
 
 localparam [31:0] ISR_ADDR  = 32'h40001004;
 localparam [31:0] RDR_ADDR  = 32'h40001008;
@@ -25,11 +29,20 @@ localparam [31:0] LOCK_ADDR = 32'h4000100C;
 localparam [31:0] CTRL_ADDR = 32'h40001010;
 localparam [7:0]  UNLOCK_KEY = 8'hA5;
 localparam [31:0] CMD_ADDR = 32'h40001014;
+localparam [31:0] DMA_ADDR_ADDR = 32'h40001018;
+localparam [31:0] DMA_CTRL_ADDR = 32'h4000101C;
+localparam [31:0] WDT_KEY_ADDR = 32'h40001020;
+localparam [31:0] WDT_FEED_ADDR = 32'h40001024;
+localparam [7:0]  WDT_FEED_KEY = 8'h5A;
 wire sel_isr = (addr == ISR_ADDR);
 wire sel_rdr = (addr == RDR_ADDR);
 wire sel_lock = (addr == LOCK_ADDR);
 wire sel_ctrl = (addr == CTRL_ADDR);
 wire sel_cmd = (addr == CMD_ADDR);
+wire sel_dma_addr = (addr == DMA_ADDR_ADDR);
+wire sel_dma_ctrl = (addr == DMA_CTRL_ADDR);
+wire sel_wdt_key = (addr == WDT_KEY_ADDR);
+wire sel_wdt_feed = (addr == WDT_FEED_ADDR);
 // The unlock key opens the window. Any other bus write closes it, so the window covers the next write only.
 wire key_write = we & sel_lock & (wdata[7:0] == UNLOCK_KEY);
 
@@ -40,6 +53,9 @@ always @(*) begin
   else if (sel_lock) rdata = {31'b0, unlocked};
   else if (sel_ctrl) rdata = {31'b0, ctrl};
   else if (sel_cmd) rdata = {24'b0, cmd_rsvd, 1'b0}; // bit 0 (FLUSH, WO) always reads 0
+  else if (sel_dma_addr) rdata = {24'b0, dma_addr};
+  else if (sel_dma_ctrl) rdata = {31'b0, dma_en};
+  else if (sel_wdt_feed) rdata = {31'b0, wdt_kick};  // WDT_KEY is write-only and reads 0
   else              rdata = 32'b0;
 end
 
@@ -69,6 +85,10 @@ always @(posedge clk or negedge rst_n) begin
     ctrl <= 1'b0;
     unlocked <= 1'b0;
     cmd_rsvd <= 7'd0;
+    dma_addr <= 8'd0;
+    dma_en <= 1'b0;
+    wdt_armed <= 1'b0;
+    wdt_kick <= 1'b0;
   end else begin
     isr <= isr_next;
     rdr <= rdr_next;
@@ -78,6 +98,13 @@ always @(posedge clk or negedge rst_n) begin
     else if (we) unlocked <= 1'b0;
     // A write to UART_CMD stores its reserved bits as written. The FLUSH bit has no storage.
     if (we & sel_cmd) cmd_rsvd <= wdata[7:1];
+    // DMA_ADDR is stored as written. DMA_CTRL ENABLE is refused while dma_addr is 0. Disabling is always allowed.
+    if (we & sel_dma_addr) dma_addr <= wdata[7:0];
+    if (we & sel_dma_ctrl & (~wdata[0] | (dma_addr != 8'd0))) dma_en <= wdata[0];
+    // The feed window opens on a WDT_KEY write of 0x5A. Every bus write closes it, and reads do not.
+    // KICK is stored only when the write is an accepted feed. Any other bus write clears it.
+    if (we) wdt_armed <= sel_wdt_key & (wdata[7:0] == WDT_FEED_KEY);
+    if (we) wdt_kick <= sel_wdt_feed & wdt_armed & wdata[0];
   end
 end
 

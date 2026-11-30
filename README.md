@@ -27,7 +27,15 @@ The full project scope is 4 bug classes. Tier 2 adds classes 3 and 4.
 
 A replay covers one snippet on the `uart_ctrl` block. It does not simulate a whole chip, and a clean result does not prove that the UART is correct.
 
+## Register-level DMA and watchdog checks
+These checks use registers that this project defines for its own demo. They are not from a real DMA or watchdog IP.
+- **DMA missing config.** `DMA_CTRL` ENABLE (bit 0) is refused by the RTL while `DMA_ADDR` is 0. `DMA_MISSING_ADDR_SNIPPET` enables DMA with no address, so ENABLE reads back 0. Its control is `DMA_VALID_ENABLE_SNIPPET`, which sets the address first.
+- **Watchdog missing key.** `WDT_FEED` KICK (bit 0) is stored only when the last bus write before it was `WDT_KEY = 0x5AU`. `WDT_MISSING_KEY_SNIPPET` feeds with no key, so KICK reads back 0. Its control is `WDT_VALID_FEED_SNIPPET`.
+
 ## Known limits
+- **DMA scope.** Only the missing-config case is checked. Changing `DMA_ADDR` while DMA is enabled (config-while-active) is not checked. A lost enable with a nonzero address is not reported by this check.
+- **Watchdog scope.** `KICK` is a model, not a timer. It reads 1 only when the most recent bus write was an accepted feed. No timeout or reset behaviour is modelled. The access type is `sw = rw` rather than W1S, because the RDL subset has no W1S.
+- **FLUSH and KICK beliefs.** The replay checks what the RTL stores, not hardware pulses. A feed that reads back 1 does not prove that a watchdog reset was armed.
 - **`UART_CMD` reserved bits.** Bits 7:1 use the field name `reserved` with no `sw` property. `systemrdl-compiler` rejects `sw = na`, and standard SystemRDL reads the field as `rw`. RegSpectre maps the field to RSVD by its name. This is a documented deviation, and `tests/test_rdl_parser.py` checks it.
 - **FLUSH belief.** The `believed` model for `UART_CMD` FLUSH (bit 0) records what firmware believes it wrote. A write of FLUSH sets the belief to 1. The RTL has no storage for FLUSH and reads it as 0, so the check does not confirm that hardware pulsed the flush.
 - **Randomized tests.** The Hypothesis property tests sample random inputs. A passing run means no counterexample was found in the sampled cases. It is not a formal proof.

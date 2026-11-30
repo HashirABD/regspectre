@@ -20,6 +20,14 @@ RDR_ADDR = REGISTERS["UART_RDR"]["addr"]
 LOCK_ADDR = REGISTERS["UART_LOCK"]["addr"]
 CTRL_ADDR = REGISTERS["UART_CTRL"]["addr"]
 CMD_ADDR = REGISTERS["UART_CMD"]["addr"]
+DMA_ADDR_ADDR = REGISTERS["DMA_ADDR"]["addr"]
+DMA_CTRL_ADDR = REGISTERS["DMA_CTRL"]["addr"]
+WDT_KEY_ADDR = REGISTERS["WDT_KEY"]["addr"]
+WDT_FEED_ADDR = REGISTERS["WDT_FEED"]["addr"]
+# A bus write of this value to WDT_KEY opens the feed window for the next bus write. Mirrors rtl/uart_ctrl.sv.
+WDT_FEED_KEY = 0x5A
+# A DMA_CTRL ENABLE write of 1 is refused while DMA_ADDR is 0. Mirrors rtl/uart_ctrl.sv.
+DMA_NO_ADDR = 0
 
 # A bus write to UART_LOCK with this value (bits 7:0) opens the unlock window. The window covers
 # the next bus write only. Any other bus write closes it. Mirrors rtl/uart_ctrl.sv.

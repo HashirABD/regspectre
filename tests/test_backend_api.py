@@ -182,7 +182,7 @@ def test_snippets_return_all_entries_in_order(client):
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body, list)
-    assert len(body) == len(DEMO_SNIPPET_NAMES) == 13
+    assert len(body) == len(DEMO_SNIPPET_NAMES) == 17
     for item in body:
         assert isinstance(item, dict)
         assert set(item) == {"name", "source"}
@@ -392,7 +392,10 @@ def test_regmap_get_returns_the_rdl_registers_with_the_engine_map_addresses(clie
     response = client.get("/api/regmap")
     assert response.status_code == 200
     by_name = {reg["name"]: reg for reg in response.json()["registers"]}
-    assert list(by_name) == ["UART_ISR", "UART_RDR", "UART_LOCK", "UART_CTRL", "UART_CMD"]
+    assert list(by_name) == [
+        "UART_ISR", "UART_RDR", "UART_LOCK", "UART_CTRL", "UART_CMD",
+        "DMA_ADDR", "DMA_CTRL", "WDT_KEY", "WDT_FEED",
+    ]
     for name, reg in REGISTERS.items():
         assert by_name[name]["addr"] == reg["addr"]
         assert by_name[name]["width"] == reg["width"]

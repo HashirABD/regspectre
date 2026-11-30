@@ -70,4 +70,36 @@ addrmap uart_ctrl {
             name = "Reserved";
         } reserved[7:1] = 0;
     } UART_CMD @ 0x14;
+    // DMA_ADDR holds the buffer pointer. The RTL refuses to set DMA_CTRL ENABLE while ADDR is 0.
+    reg {
+        name = "DMA buffer address";
+        field {
+            name = "Buffer address";
+            sw = rw;
+        } ADDR[7:0] = 0;
+    } DMA_ADDR @ 0x18;
+    reg {
+        name = "DMA control";
+        field {
+            name = "Enable";
+            sw = rw;
+        } ENABLE[0:0] = 0;
+    } DMA_CTRL @ 0x1C;
+    // WDT_KEY is write-only. A write of 0x5A opens the feed window for the next bus write only.
+    reg {
+        name = "Watchdog feed key";
+        field {
+            name = "Feed key";
+            sw = w;
+        } KEY[7:0] = 0;
+    } WDT_KEY @ 0x20;
+    // WDT_FEED KICK is modelled as sw = rw, not W1S, because the RDL subset has no W1S access.
+    // The RTL stores a write only inside the feed window, and any bus write clears the stored bit.
+    reg {
+        name = "Watchdog feed";
+        field {
+            name = "Kick";
+            sw = rw;
+        } KICK[0:0] = 0;
+    } WDT_FEED @ 0x24;
 };

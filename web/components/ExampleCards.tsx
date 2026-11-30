@@ -35,6 +35,16 @@ const EXAMPLES = [
     title: "Write 1 to a reserved bit",
     description: "Reserved bit 3 of UART_CMD must be written 0. Writing 1 leaves it set on readback.",
   },
+  {
+    name: "DMA_MISSING_ADDR_SNIPPET",
+    title: "DMA enable without a buffer address",
+    description: "DMA_CTRL ENABLE is set while DMA_ADDR is 0, so the RTL refuses it and ENABLE reads back 0.",
+  },
+  {
+    name: "WDT_MISSING_KEY_SNIPPET",
+    title: "Watchdog feed without the key",
+    description: "WDT_FEED is written without the 0x5A key first, so the RTL ignores the feed and KICK reads back 0.",
+  },
 ];
 
 export function ExampleCards(props: { onSelect: (name: string) => void }) {

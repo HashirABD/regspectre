@@ -22,6 +22,10 @@ const DEMO_ORDER = [
   "WO_RMW_SNIPPET",
   "RSVD_WRITE_ONE_SNIPPET",
   "RSVD_WRITE_ZERO_SNIPPET",
+  "DMA_MISSING_ADDR_SNIPPET",
+  "DMA_VALID_ENABLE_SNIPPET",
+  "WDT_MISSING_KEY_SNIPPET",
+  "WDT_VALID_FEED_SNIPPET",
 ];
 
 const SOURCE_TEXT = "int main(void) {}";
@@ -79,6 +83,14 @@ describe("parseReportText", () => {
 
   it("rejects a JSON object that is not an array", () => {
     expect(parseReportText(JSON.stringify({ violations: [ISR_VIOLATION] }))).toStrictEqual({ ok: false });
+  });
+
+  it("accepts DMA_CTRL and WDT_FEED bit 0 and rejects bit 1, since both are one bit wide", () => {
+    const dma = { register: "DMA_CTRL", bit: 0, intended: 1, actual: 0, cycle: 2, c_line: 2 };
+    const wdt = { register: "WDT_FEED", bit: 0, intended: 1, actual: 0, cycle: 2, c_line: 2 };
+    expect(parseReportText(JSON.stringify([dma, wdt]))).toStrictEqual({ ok: true, value: [dma, wdt] });
+    expect(parseReportText(JSON.stringify([{ ...dma, bit: 1 }]))).toStrictEqual({ ok: false });
+    expect(parseReportText(JSON.stringify([{ ...wdt, bit: 1 }]))).toStrictEqual({ ok: false });
   });
 
   it("accepts an empty array and returns an empty list", () => {

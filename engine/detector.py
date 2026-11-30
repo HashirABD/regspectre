@@ -20,8 +20,8 @@ read-modify-write on UART_ISR. That includes direct assignments and plain READs.
 from dataclasses import dataclass
 
 from engine.c_parser import KIND_READ, KIND_RMW, KIND_WRITE
-from engine.intended_model import intended_state
-from engine.regmap import REGISTERS, bit_type
+from engine.intended_model import intended_state, written_value
+from engine.regmap import DMA_NO_ADDR, REGISTERS, bit_type
 
 _ISR_WIDTH = REGISTERS["UART_ISR"]["width"]
 _ISR_W1C_BITS = tuple(
@@ -216,6 +216,69 @@ def detect_rsvd_writes(op, written, actual, cycle):
                 )
             )
     return reports
+
+
+_DMA_CTRL_WIDTH = REGISTERS["DMA_CTRL"]["width"]
+_WDT_FEED_WIDTH = REGISTERS["WDT_FEED"]["width"]
+
+
+def _check_lost_writes(op, width, pre, actual, cycle):
+    """Return the Violation_Reports for each bit the write intended as 1 that reads back 0.
+
+    For these registers the written value is the intent. DMA_CTRL and WDT_FEED are one RW bit each,
+    and a direct assignment fully specifies that bit. intended_state would keep the old bit for a
+    write that does not name it, for example DMA_CTRL = 0U after an enable, so it is not used here.
+    pre and actual must fit in width bits, and cycle must be non-negative.
+    """
+    if not 0 <= pre < (1 << width) or not 0 <= actual < (1 << width):
+        raise ValueError(f"value does not fit in {width} bits of {op.reg}")
+    if cycle < 0:
+        raise ValueError(f"cycle must be >= 0, got {cycle}")
+    intended = written_value(op, pre)
+    reports = []
+    for bit in range(width):
+        if ((intended >> bit) & 1) == 1 and ((actual >> bit) & 1) == 0:
+            reports.append(
+                Violation_Report(
+                    register=op.reg,
+                    bit=bit,
+                    intended=1,
+                    actual=0,
+                    cycle=cycle,
+                    c_line=op.c_line,
+                )
+            )
+    return reports
+
+
+def detect_dma_violations(op, pre, actual, cycle, dma_addr):
+    """Return a report when a DMA_CTRL ENABLE write of 1 is lost because DMA_ADDR is 0.
+
+    op is a WRITE of DMA_CTRL. pre is the DMA_CTRL value before op. actual is the value read back
+    after op. dma_addr is the DMA_ADDR value on the bus before op. A lost enable is reported only
+    when dma_addr is 0, which is the config-missing pattern. Other losses are not reported by this
+    check. Reads, RMW operations, and other registers return an empty list.
+    """
+    if op.reg != "DMA_CTRL" or op.kind != KIND_WRITE:
+        return []
+    if not 0 <= dma_addr <= 0xFF:
+        raise ValueError(f"dma_addr {dma_addr:#x} does not fit in 8 bits of DMA_ADDR")
+    if dma_addr != DMA_NO_ADDR:
+        return []
+    return _check_lost_writes(op, _DMA_CTRL_WIDTH, pre, actual, cycle)
+
+
+def detect_wdt_violations(op, pre, actual, cycle, window_open):
+    """Return a report when a WDT_FEED KICK write is lost because the feed key was not written.
+
+    op is a WRITE of WDT_FEED. pre is the WDT_FEED value before op, and actual is the value read
+    back after op. window_open says whether the WDT_KEY feed window was open just before op. A
+    write made with the window open is not reported here. A bit is reported when the write
+    intended it set and the RTL left it clear, which is the missing-key pattern.
+    """
+    if op.reg != "WDT_FEED" or op.kind != KIND_WRITE or window_open:
+        return []
+    return _check_lost_writes(op, _WDT_FEED_WIDTH, pre, actual, cycle)
 
 
 def detect_rdr_double_reads(reads):

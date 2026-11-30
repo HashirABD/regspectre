@@ -15,6 +15,10 @@ DEMO_SNIPPET_NAMES = (
     "WO_RMW_SNIPPET",
     "RSVD_WRITE_ONE_SNIPPET",
     "RSVD_WRITE_ZERO_SNIPPET",
+    "DMA_MISSING_ADDR_SNIPPET",
+    "DMA_VALID_ENABLE_SNIPPET",
+    "WDT_MISSING_KEY_SNIPPET",
+    "WDT_VALID_FEED_SNIPPET",
 )
 # Interrupt handler that sets TX_DONE with a read-modify-write. This is the bug.
 ISR_RMW_SNIPPET = """void uart_isr(void) {
@@ -95,6 +99,32 @@ RSVD_WRITE_ZERO_SNIPPET = """void uart_cmd_clear(void) {
     UART_CMD = 0U;
 }
 """
+# Enables DMA with no buffer address set. The RTL refuses the enable while DMA_ADDR is 0, so
+# DMA_CTRL reads back 0. This is the missing-config bug.
+DMA_MISSING_ADDR_SNIPPET = """void dma_start(void) {
+    DMA_CTRL = (1U << ENABLE);
+}
+"""
+# Sets the buffer address first, then enables DMA. The enable is accepted and reads back 1.
+# This form is safe.
+DMA_VALID_ENABLE_SNIPPET = """void dma_start_configured(void) {
+    DMA_ADDR = 0x80U;
+    DMA_CTRL = (1U << ENABLE);
+}
+"""
+# Feeds the watchdog without writing the feed key first. The RTL ignores the feed, so KICK
+# reads back 0. This is the missing-key bug.
+WDT_MISSING_KEY_SNIPPET = """void wdt_feed(void) {
+    WDT_FEED = (1U << KICK);
+}
+"""
+# Writes the feed key 0x5AU right before the feed. The RTL accepts the feed, so KICK reads back 1.
+# This form is safe.
+WDT_VALID_FEED_SNIPPET = """void wdt_feed_keyed(void) {
+    WDT_KEY = 0x5AU;
+    WDT_FEED = (1U << KICK);
+}
+"""
 DEMO_SOURCES = (
     ("ISR_RMW_SNIPPET", ISR_RMW_SNIPPET),
     ("ISR_DIRECT_SNIPPET", ISR_DIRECT_SNIPPET),
@@ -109,4 +139,8 @@ DEMO_SOURCES = (
     ("WO_RMW_SNIPPET", WO_RMW_SNIPPET),
     ("RSVD_WRITE_ONE_SNIPPET", RSVD_WRITE_ONE_SNIPPET),
     ("RSVD_WRITE_ZERO_SNIPPET", RSVD_WRITE_ZERO_SNIPPET),
+    ("DMA_MISSING_ADDR_SNIPPET", DMA_MISSING_ADDR_SNIPPET),
+    ("DMA_VALID_ENABLE_SNIPPET", DMA_VALID_ENABLE_SNIPPET),
+    ("WDT_MISSING_KEY_SNIPPET", WDT_MISSING_KEY_SNIPPET),
+    ("WDT_VALID_FEED_SNIPPET", WDT_VALID_FEED_SNIPPET),
 )

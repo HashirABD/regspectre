@@ -30,7 +30,7 @@ Anything else raises ParseError with the 1-based line of the offending token.
 import re
 from dataclasses import dataclass
 
-from engine.regmap import REGISTERS, addr_to_name, bit_name_to_index
+from engine.regmap import REGISTERS, WDT_FEED_KEY, addr_to_name, bit_name_to_index
 
 MASK32 = 0xFFFFFFFF
 
@@ -63,7 +63,8 @@ _TOKEN_RE = re.compile(
 NO_HANDLER = "no handler definition: a User_Snippet must contain void NAME(void) { ... }"
 OUTSIDE = "statement outside a handler definition"
 BOTH_REGISTERS = (
-    "a User_Snippet may name only UART_ISR, only UART_RDR, only UART_LOCK with UART_CTRL, or only UART_CMD"
+    "a User_Snippet may name only UART_ISR, only UART_RDR, only UART_LOCK with UART_CTRL, "
+    "only UART_CMD, only DMA_ADDR with DMA_CTRL, or only WDT_KEY with WDT_FEED"
 )
 BLOCK_COMMENT = "block comments must open and close on the same line"
 NESTED = "handler definitions cannot be nested"
@@ -82,13 +83,19 @@ _CMD_BIT = r"(?:FLUSH|[0-7])"
 FORM_CMD_WRITE = re.compile(r"UART_CMD\s*=\s*(?:\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)|0[uU]?)\s*;")
 FORM_CMD_OR    = re.compile(r"UART_CMD\s*\|=\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
 FORM_CMD_AND   = re.compile(r"UART_CMD\s*&=\s*~\s*\(\s*1U\s*<<\s*" + _CMD_BIT + r"\s*\)\s*;")
+# DMA and watchdog writes. DMA_ADDR takes a value (parse() checks 0..255). DMA_CTRL takes the ENABLE
+# bit or 0. WDT_KEY takes only the feed key, and WDT_FEED takes only the KICK bit. None of them has an RMW form.
+FORM_DMA_ADDR  = re.compile(r"DMA_ADDR\s*=\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)[uU]?\s*;")
+FORM_DMA_CTRL  = re.compile(r"DMA_CTRL\s*=\s*(?:\(\s*1U\s*<<\s*ENABLE\s*\)|0[uU]?)\s*;")
+FORM_WDT_KEY   = re.compile(r"WDT_KEY\s*=\s*0[xX]5[aA][uU]?\s*;")
+FORM_WDT_FEED  = re.compile(r"WDT_FEED\s*=\s*\(\s*1U\s*<<\s*KICK\s*\)\s*;")
 HANDLER_OPEN  = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{")
 HANDLER_EMPTY = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{\s*\}")
 
 RDR_WRITE      = re.compile(r"UART_RDR\s*[|&]?=")
 ISR_WRITE      = re.compile(r"UART_ISR\s*[|&]?=")
 REG_DECL_OTHER = re.compile(r"\w+\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR|CMD)\s*;")
-REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR|UART_LOCK|UART_CTRL|UART_CMD)\b")
+REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR|UART_LOCK|UART_CTRL|UART_CMD|DMA_ADDR|DMA_CTRL|WDT_KEY|WDT_FEED)\b")
 ADDR_LITERAL   = re.compile(r"0[xX][0-9A-Fa-f]+")
 # Register sets a snippet may name. Each one is listed in full, so a snippet naming one of
 # them and nothing else is accepted.
@@ -97,6 +104,8 @@ ALLOWED_REGISTER_SETS = (
     frozenset({"UART_RDR"}),
     frozenset({"UART_LOCK", "UART_CTRL"}),
     frozenset({"UART_CMD"}),
+    frozenset({"DMA_ADDR", "DMA_CTRL"}),
+    frozenset({"WDT_KEY", "WDT_FEED"}),
 )
 _ALIAS_TYPE = r"(?:uint8_t|uint32_t)"
 _ENABLE_OR_ISR_BIT = r"(?:TX_DONE|PARITY_ERR|OVERRUN_ERR|ENABLE)"
@@ -193,6 +202,20 @@ def _unexpected(tok):
     if tok.kind == "OP" and tok.text not in _ALLOWED_OPS:
         return ParseError(tok.line, f"operator '{tok.text}' is not supported")
     return ParseError(tok.line, f"unexpected '{tok.text}'")
+
+
+# Registers that take only a plain assignment, never |= or &=.
+_PLAIN_ASSIGN_ONLY = frozenset({"DMA_ADDR", "DMA_CTRL", "WDT_KEY", "WDT_FEED"})
+
+
+def _check_dma_wdt_value(reg, value, line):
+    """Reject a value the RTL cannot take for the DMA and watchdog registers."""
+    if reg == "DMA_ADDR" and value > 0xFF:
+        raise ParseError(line, f"DMA_ADDR is 8 bits, value {value:#x} is outside 0..255")
+    if reg in ("DMA_CTRL", "WDT_FEED") and value > 1:
+        raise ParseError(line, f"{reg} is 1 bit, value {value:#x} is outside 0..1")
+    if reg == "WDT_KEY" and value != WDT_FEED_KEY:
+        raise ParseError(line, "WDT_KEY accepts only the feed key, written as WDT_KEY = 0x5AU;")
 
 
 class _Parser:
@@ -410,9 +433,12 @@ class _Parser:
             )
         if reg == "UART_LOCK" and op_tok.text != "=":
             raise ParseError(line, "UART_LOCK takes only a plain assignment of the unlock key")
+        if reg in _PLAIN_ASSIGN_ONLY and op_tok.text != "=":
+            raise ParseError(line, f"{reg} takes only a plain assignment, {reg} = ...;")
         self._next()
         value = self._expr(reg)
         self._expect(";", line)
+        _check_dma_wdt_value(reg, value, line)
         if op_tok.text == "=":
             return Operation(KIND_WRITE, reg, value, "", line, handler, via, volatile)
         if op_tok.text == "|=":
@@ -541,6 +567,16 @@ def _reject_message(code):
             "UART_CMD &= ~(1U << BIT); with BIT FLUSH or 0..7, UART_CMD = 0U;, "
             "and reads as uint8_t or uint32_t declarations"
         )
+    if re.search(r"\b(DMA_ADDR|DMA_CTRL)\b", code):
+        return (
+            "DMA_ADDR accepts only DMA_ADDR = <0..255>;, and DMA_CTRL accepts only "
+            "DMA_CTRL = (1U << ENABLE); or DMA_CTRL = 0U;. Reads and |= or &= are not supported"
+        )
+    if re.search(r"\b(WDT_KEY|WDT_FEED)\b", code):
+        return (
+            "WDT_KEY accepts only WDT_KEY = 0x5AU;, and WDT_FEED accepts only "
+            "WDT_FEED = (1U << KICK);. Reads and |= or &= are not supported"
+        )
     return "statement does not match an accepted form"
 
 
@@ -604,6 +640,7 @@ def _scan_lines(lines):
             FORM_ASSIGN, FORM_OR, FORM_AND, FORM_DECL, FORM_LOCK_KEY, FORM_CTRL_SET,
             FORM_ALIAS_DECL, FORM_ALIAS_READ, FORM_ALIAS_ASSIGN, FORM_ALIAS_OR, FORM_ALIAS_AND,
             FORM_CMD_WRITE, FORM_CMD_OR, FORM_CMD_AND,
+            FORM_DMA_ADDR, FORM_DMA_CTRL, FORM_WDT_KEY, FORM_WDT_FEED,
         )
         if any(p.fullmatch(code) for p in accepted):
             continue

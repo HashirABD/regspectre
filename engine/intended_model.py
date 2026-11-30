@@ -19,7 +19,7 @@ because the firmware read is meant to consume them. Other bits keep pre.
 """
 
 from engine.c_parser import KIND_READ, KIND_RMW, KIND_WRITE, MODE_CLR, MODE_SET
-from engine.regmap import REGISTERS, UNLOCK_KEY, bit_type
+from engine.regmap import REGISTERS, UNLOCK_KEY, WDT_FEED_KEY, bit_type
 
 W1C = "W1C"
 RTC = "RTC"
@@ -89,6 +89,20 @@ def lock_window_before(ops, index):
         if op.kind == KIND_READ:
             continue
         is_open = op.kind == KIND_WRITE and op.reg == "UART_LOCK" and (op.mask & 0xFF) == UNLOCK_KEY
+    return is_open
+
+
+def wdt_window_before(ops, index):
+    """Return True when the watchdog feed window is open just before ops[index].
+
+    A WRITE of 0x5A to WDT_KEY opens the window. The next write of any kind closes it. Reads do not
+    change it. Mirrors rtl/uart_ctrl.sv.
+    """
+    is_open = False
+    for op in ops[:index]:
+        if op.kind == KIND_READ:
+            continue
+        is_open = op.kind == KIND_WRITE and op.reg == "WDT_KEY" and (op.mask & 0xFF) == WDT_FEED_KEY
     return is_open
 
 

@@ -82,6 +82,26 @@ export default function OverviewPage() {
             </p>
           </article>
           <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>DMA enable without a buffer address</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              DMA_CTRL ENABLE is refused while DMA_ADDR is 0. Enabling DMA before setting the buffer address leaves
+              ENABLE at 0, and the report names the bit.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              DMA_MISSING_ADDR_SNIPPET, control: DMA_VALID_ENABLE_SNIPPET
+            </p>
+          </article>
+          <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Watchdog feed without the key</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              WDT_FEED is accepted only right after the 0x5A key is written to WDT_KEY. A feed without the key leaves
+              KICK at 0 on readback.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              WDT_MISSING_KEY_SNIPPET, control: WDT_VALID_FEED_SNIPPET
+            </p>
+          </article>
+          <article style={CARD_STYLE}>
             <h2 style={{ fontSize: 16, fontWeight: 600 }}>Write 1 to a reserved bit</h2>
             <p style={{ color: "var(--text-muted)" }}>
               Reserved bits 7:1 of UART_CMD must be written 0. A 1 written there reads back as 1, and the report names

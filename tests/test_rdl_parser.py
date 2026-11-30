@@ -47,6 +47,26 @@ LEGACY_REGISTERS = {
             **{i: (f"reserved[{i}]", "RSVD") for i in range(1, 8)},
         },
     },
+    "DMA_ADDR": {
+        "addr": 0x40001018,
+        "width": 8,
+        "bits": {i: (f"ADDR[{i}]", "RW") for i in range(8)},
+    },
+    "DMA_CTRL": {
+        "addr": 0x4000101C,
+        "width": 1,
+        "bits": {0: ("ENABLE", "RW")},
+    },
+    "WDT_KEY": {
+        "addr": 0x40001020,
+        "width": 8,
+        "bits": {i: (f"KEY[{i}]", "WO") for i in range(8)},
+    },
+    "WDT_FEED": {
+        "addr": 0x40001024,
+        "width": 1,
+        "bits": {0: ("KICK", "RW")},
+    },
 }
 
 

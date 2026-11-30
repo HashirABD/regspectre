@@ -11,11 +11,16 @@ import sys
 from engine.bus_driver import BusDriver
 from engine.c_parser import parse
 from engine.detector import (
-    detect_lock_violations, detect_rdr_double_reads, detect_rsvd_writes, detect_stale_reads,
-    detect_violations, detect_wo_reads,
+    detect_dma_violations, detect_lock_violations, detect_rdr_double_reads, detect_rsvd_writes,
+    detect_stale_reads, detect_violations, detect_wdt_violations, detect_wo_reads,
 )
-from engine.intended_model import intended_state, lock_window_before, reused_reads, written_value
-from engine.regmap import CMD_ADDR, CTRL_ADDR, ISR_ADDR, LOCK_ADDR, RDR_ADDR
+from engine.intended_model import (
+    intended_state, lock_window_before, reused_reads, wdt_window_before, written_value,
+)
+from engine.regmap import (
+    CMD_ADDR, CTRL_ADDR, DMA_ADDR_ADDR, DMA_CTRL_ADDR, ISR_ADDR, LOCK_ADDR, RDR_ADDR,
+    WDT_FEED_ADDR, WDT_KEY_ADDR,
+)
 from engine.report import reports_to_json
 from engine.replayed_state import isr_replayed_state, rdr_replayed_state
 from engine.snippets import (
@@ -219,11 +224,14 @@ ALIAS_EVENT = 0b0100
 
 _ADDR_BY_REG = {
     "UART_ISR": ISR_ADDR, "UART_CTRL": CTRL_ADDR, "UART_LOCK": LOCK_ADDR, "UART_CMD": CMD_ADDR,
+    "DMA_ADDR": DMA_ADDR_ADDR, "DMA_CTRL": DMA_CTRL_ADDR,
+    "WDT_KEY": WDT_KEY_ADDR, "WDT_FEED": WDT_FEED_ADDR,
 }
 
 
 async def run_c_multi_source(dut, source, trace=None):
-    """Replay a snippet on UART_ISR, UART_LOCK, UART_CTRL, UART_CMD, or pointer aliases to them.
+    """Replay a snippet on UART_ISR, UART_LOCK, UART_CTRL, UART_CMD, DMA_ADDR, DMA_CTRL, WDT_KEY,
+    WDT_FEED, or pointer aliases to them.
     Returns (reports, json_text). The clock must already be running.
 
     Operations run in program order on a quiet bus, with no noise.
@@ -277,13 +285,20 @@ async def run_c_multi_source(dut, source, trace=None):
                 stimulus_pending = False
             continue
         window_open = lock_window_before(ops, index)
+        feed_window_open = wdt_window_before(ops, index)
         pre, _ = await bus.read(addr)
+        # DMA_CTRL is checked against the DMA_ADDR value on the bus just before the write.
+        dma_addr_now = await bus.peek(DMA_ADDR_ADDR) if op.reg == "DMA_CTRL" else 0
         if op.kind == "WRITE":
             cycle = await bus.write(addr, op.mask)
         else:
             pre, _, cycle = await bus.rmw(addr, op.mask, op.mode)
         actual, _ = await bus.read(addr)
         loaded.pop(op.reg, None)
+        if op.reg == "DMA_CTRL":
+            reports.extend(detect_dma_violations(op, pre, actual, cycle, dma_addr_now))
+        if op.reg == "WDT_FEED":
+            reports.extend(detect_wdt_violations(op, pre, actual, cycle, feed_window_open))
         if op.reg == "UART_CMD":
             reports.extend(detect_rsvd_writes(op, written_value(op, pre), actual, cycle))
             believed[op.reg] = intended_state(op, believed.get(op.reg, 0))

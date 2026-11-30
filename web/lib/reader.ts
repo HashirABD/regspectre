@@ -15,6 +15,10 @@ export const DEMO_NAMES: readonly string[] = [
   "WO_RMW_SNIPPET",
   "RSVD_WRITE_ONE_SNIPPET",
   "RSVD_WRITE_ZERO_SNIPPET",
+  "DMA_MISSING_ADDR_SNIPPET",
+  "DMA_VALID_ENABLE_SNIPPET",
+  "WDT_MISSING_KEY_SNIPPET",
+  "WDT_VALID_FEED_SNIPPET",
 ];
 
 const ISR_WIDTH = 4;
@@ -78,14 +82,22 @@ function isRegister(value: unknown): value is Register {
 }
 
 function isReportRegister(value: unknown): value is ReportRegister {
-  return value === "UART_ISR" || value === "UART_RDR" || value === "UART_CTRL" || value === "UART_CMD";
+  return (
+    value === "UART_ISR" ||
+    value === "UART_RDR" ||
+    value === "UART_CTRL" ||
+    value === "UART_CMD" ||
+    value === "DMA_CTRL" ||
+    value === "WDT_FEED"
+  );
 }
 
 function widthOf(register: ReportRegister): number {
   if (register === "UART_ISR") {
     return ISR_WIDTH;
   }
-  if (register === "UART_CTRL") {
+  // DMA_CTRL ENABLE and WDT_FEED KICK are one bit each, as UART_CTRL ENABLE is.
+  if (register === "UART_CTRL" || register === "DMA_CTRL" || register === "WDT_FEED") {
     return CTRL_WIDTH;
   }
   return register === "UART_CMD" ? CMD_WIDTH : RDR_WIDTH;

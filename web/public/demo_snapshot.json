@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-30T15:13:06Z",
+  "created_utc": "2026-11-30T16:03:36Z",
   "records": [
     {
       "name": "ISR_RMW_SNIPPET",
@@ -92,6 +92,30 @@
     {
       "name": "RSVD_WRITE_ZERO_SNIPPET",
       "source": "void uart_cmd_clear(void) {\n    UART_CMD = 0U;\n}\n",
+      "report": "[]",
+      "replayed_state": null
+    },
+    {
+      "name": "DMA_MISSING_ADDR_SNIPPET",
+      "source": "void dma_start(void) {\n    DMA_CTRL = (1U << ENABLE);\n}\n",
+      "report": "[\n  {\n    \"register\": \"DMA_CTRL\",\n    \"bit\": 0,\n    \"intended\": 1,\n    \"actual\": 0,\n    \"cycle\": 2,\n    \"c_line\": 2\n  }\n]",
+      "replayed_state": null
+    },
+    {
+      "name": "DMA_VALID_ENABLE_SNIPPET",
+      "source": "void dma_start_configured(void) {\n    DMA_ADDR = 0x80U;\n    DMA_CTRL = (1U << ENABLE);\n}\n",
+      "report": "[]",
+      "replayed_state": null
+    },
+    {
+      "name": "WDT_MISSING_KEY_SNIPPET",
+      "source": "void wdt_feed(void) {\n    WDT_FEED = (1U << KICK);\n}\n",
+      "report": "[\n  {\n    \"register\": \"WDT_FEED\",\n    \"bit\": 0,\n    \"intended\": 1,\n    \"actual\": 0,\n    \"cycle\": 2,\n    \"c_line\": 2\n  }\n]",
+      "replayed_state": null
+    },
+    {
+      "name": "WDT_VALID_FEED_SNIPPET",
+      "source": "void wdt_feed_keyed(void) {\n    WDT_KEY = 0x5AU;\n    WDT_FEED = (1U << KICK);\n}\n",
       "report": "[]",
       "replayed_state": null
     }

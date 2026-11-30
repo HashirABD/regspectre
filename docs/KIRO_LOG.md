@@ -516,3 +516,20 @@ Not proven: only one error type (unknown bit) was tried. Other error paths, erro
   - The parser returns one record per bit, so the table has no field grouping. A wide field shows as `NAME[i]` for each bit.
   - `GET /api/regmap` reads the RDL file on each request. The file is small, so no cache was added.
   - A `sw = na` field, and a field named `reserved` with no `sw`, shows as RSVD, as in the engine map.
+
+### DMA and Watchdog register-level checks
+- **Scope:** Two bug classes, each with a buggy snippet and a safe control. The DMA class is a missing-config enable. The watchdog class is a feed without the key. Both registers are this project's own model, chosen to keep the checks deterministic. Neither is taken from a real IP.
+- **RTL and RDL:** `rtl/uart_ctrl.rdl` and `rtl/uart_ctrl.sv` add `DMA_ADDR` at 0x18 (8-bit RW), `DMA_CTRL` at 0x1C (ENABLE, RW), `WDT_KEY` at 0x20 (8-bit WO) and `WDT_FEED` at 0x24 (KICK, RW). `DMA_CTRL` ENABLE is refused when `DMA_ADDR` is 0, and a 0 write always disables. `WDT_FEED` stores KICK only when the window opened by `WDT_KEY = 0x5A` is still open. Any bus write closes the window, and a read does not.
+- **Parser:** `engine/c_parser.py` accepts `DMA_ADDR = <0..255>;`, `DMA_CTRL = (1U << ENABLE);`, `DMA_CTRL = 0U;`, `WDT_KEY = 0x5AU;` and `WDT_FEED = (1U << KICK);`. It rejects `|=` and `&=` on these registers, reads of them, values outside the field width, and any other bit name. A snippet may name only DMA_ADDR with DMA_CTRL, or only WDT_KEY with WDT_FEED.
+- **Model and detectors:** `engine/intended_model.py` adds `wdt_window_before`. `engine/detector.py` adds `detect_dma_violations`, which reports only when an enable is lost while `DMA_ADDR` is 0, and `detect_wdt_violations`, which reports only when a feed is lost outside the window. Both use the written value as the intent. `intended_state` would keep an old enable for a `DMA_CTRL = 0U` write, which the detector would then report wrongly. The check is in `tests/test_dma_wdt_engine.py`.
+- **Replay:** `run_c_multi_source` reads `DMA_ADDR` with `bus.peek` before each `DMA_CTRL` write, and tracks the feed window with `wdt_window_before`.
+- **Snippets:** `DMA_MISSING_ADDR_SNIPPET` and `WDT_MISSING_KEY_SNIPPET` (bugs), `DMA_VALID_ENABLE_SNIPPET` and `WDT_VALID_FEED_SNIPPET` (controls). The demo set is now 17 snippets. Web contracts updated: `web/lib/types.ts`, `web/lib/reader.ts` (`DEMO_NAMES`, width 1 for `DMA_CTRL` and `WDT_FEED`), `ExampleCards.tsx`, `BugReportCards.tsx`, `overview/page.tsx` and `reader.test.ts`.
+- **Pinned tests:** `tests/test_rdl_parser.py` pins the full register map, so it gains the four new registers. The SystemRDL cross-check covers them, since they use only `sw = rw` and `sw = w`.
+- **Snapshot:** `web/public/demo_snapshot.json` was regenerated with `python3 -m engine.demo run`, so it has 17 records.
+- **Limits:**
+  - Only the missing-config DMA case is checked. Config-while-active is not.
+  - `KICK` is a model that reads 1 only after an accepted feed. It is not a watchdog timer, and no timeout is modelled.
+  - `KICK` is `sw = rw` because the RDL subset has no W1S access type.
+  - `WDT_KEY` is WO and reads 0. The replay does not compare reads of it.
+  - A lost DMA enable with a nonzero address is not reported by the DMA check.
+- **Verification:** `pytest -q` passes 504 tests (459 before, plus 37 in `tests/test_dma_wdt_engine.py` and 8 from existing tests parametrized over the demo snippet list, which grew by four). `make -C tests` passes 77/77 (63 before, plus 14 new). `npx tsc --noEmit` is clean. `npm test` passes 183/183 (182 before, plus 1 new reader test).
