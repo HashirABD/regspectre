@@ -19,7 +19,7 @@ read-modify-write on UART_ISR. That includes direct assignments and plain READs.
 
 from dataclasses import dataclass
 
-from engine.c_parser import KIND_READ, KIND_RMW
+from engine.c_parser import KIND_READ, KIND_RMW, KIND_WRITE
 from engine.intended_model import intended_state
 from engine.regmap import REGISTERS, bit_type
 
@@ -74,6 +74,76 @@ def detect_violations(op, pre, actual, cycle):
                     c_line=op.c_line,
                 )
             )
+    return reports
+
+
+_CTRL_WIDTH = REGISTERS["UART_CTRL"]["width"]
+
+
+def detect_lock_violations(op, pre, actual, cycle, window_open):
+    """Return one Violation_Report per UART_CTRL bit that a write set without the unlock key.
+
+    op is a WRITE or RMW of UART_CTRL, pre is the UART_CTRL value before op, actual is the
+    value read back after op, and cycle is the commit cycle of op. window_open says whether the
+    UART_LOCK unlock window was open just before op. A write made with the window open is not
+    reported here. A bit is reported when the write intended it set (Intended_State 1) and the
+    RTL left it clear (actual 0), which is the lost-write pattern.
+    """
+    if op.reg != "UART_CTRL" or op.kind not in (KIND_WRITE, KIND_RMW) or window_open:
+        return []
+    full = (1 << _CTRL_WIDTH) - 1
+    if not 0 <= actual <= full:
+        raise ValueError(f"actual {actual:#x} does not fit in {_CTRL_WIDTH} bits of UART_CTRL")
+    if cycle < 0:
+        raise ValueError(f"cycle must be >= 0, got {cycle}")
+    intended = intended_state(op, pre)
+    reports = []
+    for bit in range(_CTRL_WIDTH):
+        if ((intended >> bit) & 1) == 1 and ((actual >> bit) & 1) == 0:
+            reports.append(
+                Violation_Report(
+                    register=op.reg,
+                    bit=bit,
+                    intended=1,
+                    actual=0,
+                    cycle=cycle,
+                    c_line=op.c_line,
+                )
+            )
+    return reports
+
+
+def detect_stale_reads(events):
+    """Return one Violation_Report per bit where a reused read differs from the register now.
+
+    events is a sequence of (op, cached, fresh, cycle) tuples, one for each READ that a
+    non-volatile alias served from an earlier read. cached is the value the program used.
+    fresh is the value the register holds now, which a volatile read would have returned.
+    For each bit where the two differ, the report has intended = the fresh bit, actual = the
+    cached bit, the cycle of the reused read, and the c_line of op.
+    """
+    reports = []
+    for op, cached, fresh, cycle in events:
+        width = REGISTERS[op.reg]["width"]
+        full = (1 << width) - 1
+        if not 0 <= cached <= full or not 0 <= fresh <= full:
+            raise ValueError(f"value does not fit in {width} bits of {op.reg}")
+        if cycle < 0:
+            raise ValueError(f"cycle must be >= 0, got {cycle}")
+        for bit in range(width):
+            fresh_bit = (fresh >> bit) & 1
+            cached_bit = (cached >> bit) & 1
+            if fresh_bit != cached_bit:
+                reports.append(
+                    Violation_Report(
+                        register=op.reg,
+                        bit=bit,
+                        intended=fresh_bit,
+                        actual=cached_bit,
+                        cycle=cycle,
+                        c_line=op.c_line,
+                    )
+                )
     return reports
 
 

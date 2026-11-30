@@ -4,9 +4,15 @@ import type { Violation } from "../lib/types";
 // The bit names of UART_ISR, from rtl/uart_ctrl.sv. UART_RDR bits are shown as RDR[n].
 const ISR_FIELDS = ["TX_DONE", "RX_READY", "PARITY_ERR", "OVERRUN_ERR"];
 
+// The bit name of UART_CTRL, from rtl/uart_ctrl.sv. UART_RDR bits are shown as RDR[n].
+const CTRL_FIELDS = ["ENABLE"];
+
 function fieldName(violation: Violation): string {
   if (violation.register === "UART_ISR") {
     return ISR_FIELDS[violation.bit] ?? "";
+  }
+  if (violation.register === "UART_CTRL") {
+    return CTRL_FIELDS[violation.bit] ?? "";
   }
   return "RDR[" + violation.bit + "]";
 }

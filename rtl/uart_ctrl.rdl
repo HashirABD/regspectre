@@ -2,6 +2,9 @@
 // engine/rdl_parser.py reads this file and builds the REGISTERS schema in engine/regmap.py.
 // Register offsets are relative to the uart_ctrl base address (0x40001000 on the bus).
 // Bit names come from the field instance names. The name property is display text only.
+// UART_CTRL is protected. A write to it takes effect only when the previous bus write was
+// 0xA5 to UART_LOCK (the unlock key). That sequence rule is not in the access types below.
+// It is in engine/regmap.py (PROTECTED_REGISTERS, UNLOCK_KEY) and in rtl/uart_ctrl.sv.
 addrmap uart_ctrl {
     default regwidth = 32;
     default accesswidth = 32;
@@ -37,4 +40,20 @@ addrmap uart_ctrl {
             onread = rclr;
         } RDR[7:0] = 0;
     } UART_RDR @ 0x8;
+
+    reg {
+        name = "UART lock";
+        field {
+            name = "Unlock window open";
+            sw = r;
+        } UNLOCKED[0:0] = 0;
+    } UART_LOCK @ 0xC;
+
+    reg {
+        name = "UART control";
+        field {
+            name = "Enable";
+            sw = rw;
+        } ENABLE[0:0] = 0;
+    } UART_CTRL @ 0x10;
 };

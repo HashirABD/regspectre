@@ -1,4 +1,4 @@
-// The three example cards shown before the first run. Each card loads its demo snippet through the existing onSelect handler.
+// The example cards shown before the first run. Each card loads its demo snippet through the existing onSelect handler.
 const EXAMPLES = [
   {
     name: "ISR_RMW_SNIPPET",
@@ -14,6 +14,16 @@ const EXAMPLES = [
     name: "ISR_DIRECT_SNIPPET",
     title: "Safe direct write control",
     description: "A direct write to UART_ISR leaves the pending neighbor bit set.",
+  },
+  {
+    name: "LOCK_MISSING_UNLOCK_SNIPPET",
+    title: "Write without unlock",
+    description: "UART_CTRL is written without the unlock key first, so the write is lost.",
+  },
+  {
+    name: "VOLATILE_STALE_READ_SNIPPET",
+    title: "Stale read without volatile",
+    description: "A second read through a non-volatile pointer reuses the first value and misses a bit set in between.",
   },
 ];
 

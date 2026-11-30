@@ -16,12 +16,14 @@ Every check in `engine/` is deterministic Python. No LLM call decides whether a 
 
 ## Tier 1 scope
 
-Tier 1 implements two hardware bug classes. Each has a buggy demo snippet and a safe negative control, so four demo snippets cover them.
+Tier 1 implements two hardware bug classes. Tier 2 adds two more. Each class has a buggy demo snippet and a safe negative control, so eight demo snippets cover the four classes.
 
 1. **W1C Read-Modify-Write (RMW) neighbor wipeout** on `UART_ISR`. `ISR_RMW_SNIPPET` (`UART_ISR |= (1U << TX_DONE);`) is the buggy form. Its negative control is `ISR_DIRECT_SNIPPET` (`UART_ISR = (1U << TX_DONE);`). A read-modify-write writes back the other pending bits as 1, which clears them in a write-one-to-clear register.
 2. **Read-to-Clear (RTC) destructive double-read** on `UART_RDR`. `RDR_DOUBLE_READ_SNIPPET` reads `UART_RDR` twice, and the second read sees the cleared value. Its negative control is `RDR_SINGLE_READ_SNIPPET`, which reads once.
 
-The full project scope is 4 bug classes. The remaining 2 bug classes are planned for Tier 2.
+3. **Missing unlock on a protected register** on `UART_CTRL`. `LOCK_MISSING_UNLOCK_SNIPPET` writes `UART_CTRL` with no unlock key before it, so the write is lost. Its negative control is `LOCK_UNLOCK_SNIPPET`, which writes `UART_LOCK = 0xA5U;` first. The key opens a window that covers the next bus write only.
+4. **Missing volatile on a peripheral pointer** on `UART_ISR`. `VOLATILE_STALE_READ_SNIPPET` reads through a pointer with no `volatile`, and the compiler may reuse the first value, so a bit that hardware sets between the reads is missed. Its negative control is `VOLATILE_READ_SNIPPET`, which declares the pointer `volatile`.
+The full project scope is 4 bug classes. Tier 2 adds classes 3 and 4.
 
 A replay covers one snippet on the `uart_ctrl` block. It does not simulate a whole chip, and a clean result does not prove that the UART is correct.
 

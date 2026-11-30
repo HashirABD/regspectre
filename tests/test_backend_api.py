@@ -166,12 +166,12 @@ def test_status_is_true_while_sim_lock_is_held(client):
         os.close(fd)
 
 
-def test_snippets_return_four_entries_in_order(client):
+def test_snippets_return_all_entries_in_order(client):
     response = client.get("/api/snippets")
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body, list)
-    assert len(body) == 4
+    assert len(body) == len(DEMO_SNIPPET_NAMES) == 8
     for item in body:
         assert isinstance(item, dict)
         assert set(item) == {"name", "source"}

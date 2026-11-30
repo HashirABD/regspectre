@@ -10,6 +10,13 @@ Supported statements:
     uint32_t s = UART_ISR;        read into a local, kind READ
     uint8_t d = UART_RDR;         read-to-clear read, kind READ
     void name(void) { ... }      handler scope marker; ops inside get handler=name
+    UART_LOCK = 0xA5U;            unlock key, kind WRITE; opens the UART_CTRL window
+    UART_CTRL = (1U << ENABLE);   protected write, kind WRITE
+    volatile uint32_t *p = (volatile uint32_t *)0x40001004;   peripheral pointer alias
+    uint32_t v = *p;              read through an alias, Operation.via = "p", volatile per declaration
+    *p |= (1U << BIT);            write through an alias, kind RMW
+Pointer aliases are limited to UART_ISR, UART_LOCK and UART_CTRL, with uint8_t or uint32_t types.
+UART_RDR has no alias form. A snippet names UART_ISR only, UART_RDR only, or UART_LOCK with UART_CTRL.
 
 Operation.mask is the named bit mask M. For CLR it is the set of bits cleared.
 Allowed expressions: (1U << BIT), where BIT is a bit name of the target register
@@ -20,7 +27,7 @@ Anything else raises ParseError with the 1-based line of the offending token.
 import re
 from dataclasses import dataclass
 
-from engine.regmap import REGISTERS, bit_name_to_index
+from engine.regmap import REGISTERS, addr_to_name, bit_name_to_index
 
 MASK32 = 0xFFFFFFFF
 
@@ -31,6 +38,7 @@ MODE_SET = "SET"
 MODE_CLR = "CLR"
 
 _TYPES = {"uint8_t", "uint16_t", "uint32_t"}
+_ALIAS_TYPES = {"uint8_t", "uint32_t"}
 _LOOP_KEYWORDS = {"for", "while", "do"}
 _CONDITIONAL_KEYWORDS = {"if", "else", "switch", "case", "default"}
 _OTHER_KEYWORDS = {
@@ -51,7 +59,9 @@ _TOKEN_RE = re.compile(
 
 NO_HANDLER = "no handler definition: a User_Snippet must contain void NAME(void) { ... }"
 OUTSIDE = "statement outside a handler definition"
-BOTH_REGISTERS = "a User_Snippet may name only one register, UART_ISR or UART_RDR"
+BOTH_REGISTERS = (
+    "a User_Snippet may name only UART_ISR, only UART_RDR, or only UART_LOCK with UART_CTRL"
+)
 BLOCK_COMMENT = "block comments must open and close on the same line"
 NESTED = "handler definitions cannot be nested"
 STRAY_BRACE = "'}' without an open handler definition"
@@ -70,7 +80,29 @@ HANDLER_EMPTY = re.compile(r"void\s+[A-Za-z_]\w*\s*\(\s*void\s*\)\s*\{\s*\}")
 RDR_WRITE      = re.compile(r"UART_RDR\s*[|&]?=")
 ISR_WRITE      = re.compile(r"UART_ISR\s*[|&]?=")
 REG_DECL_OTHER = re.compile(r"\w+\s+[A-Za-z_]\w*\s*=\s*UART_(?:ISR|RDR)\s*;")
-REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR)\b")
+REG_NAME       = re.compile(r"\b(UART_ISR|UART_RDR|UART_LOCK|UART_CTRL)\b")
+ADDR_LITERAL   = re.compile(r"0[xX][0-9A-Fa-f]+")
+# Register sets a snippet may name. Each one is listed in full, so a snippet naming one of
+# them and nothing else is accepted.
+ALLOWED_REGISTER_SETS = (
+    frozenset({"UART_ISR"}),
+    frozenset({"UART_RDR"}),
+    frozenset({"UART_LOCK", "UART_CTRL"}),
+)
+_ALIAS_TYPE = r"(?:uint8_t|uint32_t)"
+_ENABLE_OR_ISR_BIT = r"(?:TX_DONE|PARITY_ERR|OVERRUN_ERR|ENABLE)"
+FORM_LOCK_KEY    = re.compile(r"UART_LOCK\s*=\s*0[xX][Aa]5[uU]?\s*;")
+FORM_CTRL_SET    = re.compile(r"UART_CTRL\s*=\s*\(\s*1U\s*<<\s*ENABLE\s*\)\s*;")
+FORM_ALIAS_DECL  = re.compile(
+    r"(?:volatile\s+)?" + _ALIAS_TYPE + r"\s*\*\s*[A-Za-z_]\w*\s*=\s*\(\s*(?:volatile\s+)?"
+    + _ALIAS_TYPE + r"\s*\*\s*\)\s*0[xX][0-9A-Fa-f]+\s*;"
+)
+FORM_ALIAS_READ  = re.compile(_ALIAS_TYPE + r"\s+[A-Za-z_]\w*\s*=\s*\*\s*[A-Za-z_]\w*\s*;")
+FORM_ALIAS_ASSIGN = re.compile(r"\*\s*[A-Za-z_]\w*\s*=\s*\(\s*1U\s*<<\s*" + _ENABLE_OR_ISR_BIT + r"\s*\)\s*;")
+FORM_ALIAS_OR    = re.compile(r"\*\s*[A-Za-z_]\w*\s*\|=\s*\(\s*1U\s*<<\s*" + _ENABLE_OR_ISR_BIT + r"\s*\)\s*;")
+FORM_ALIAS_AND   = re.compile(
+    r"\*\s*[A-Za-z_]\w*\s*&=\s*~\s*\(\s*1U\s*<<\s*" + _ENABLE_OR_ISR_BIT + r"\s*\)\s*;"
+)
 
 
 class ParseError(Exception):
@@ -94,6 +126,10 @@ class Operation:
     mode: str = ""
     c_line: int | None = None
     handler: str = ""
+    # Name of the pointer alias the access goes through, or "" for a direct register name.
+    via: str = ""
+    # False when the alias is declared without volatile. Direct register names are always volatile.
+    volatile: bool = True
 
 
 @dataclass(frozen=True)
@@ -154,6 +190,8 @@ class _Parser:
     def __init__(self, tokens):
         self._toks = tokens
         self._pos = 0
+        # Pointer aliases declared in the current handler: name -> (register, volatile).
+        self._aliases = {}
 
     def _peek(self, offset=0):
         i = self._pos + offset
@@ -189,19 +227,25 @@ class _Parser:
                     raise ParseError(tok.line, "'}' without an open handler")
                 self._next()
                 handler = ""
+                self._aliases = {}
             elif tok.text == "void":
                 if handler:
                     raise ParseError(tok.line, "nested handlers are not supported")
                 handler_line = tok.line
                 handler = self._handler_header()
+                self._aliases = {}
+            elif tok.text == "volatile" or (tok.kind == "ID" and tok.text in _TYPES):
+                op = self._decl(handler)
+                if op is not None:
+                    ops.append(op)
+            elif tok.text == "*" and self._is_alias_at(1):
+                ops.append(self._alias_assign(handler))
             elif tok.kind == "ID" and tok.text in _LOOP_KEYWORDS:
                 raise ParseError(tok.line, f"loops are not supported ('{tok.text}')")
             elif tok.kind == "ID" and tok.text in _CONDITIONAL_KEYWORDS:
                 raise ParseError(tok.line, f"conditionals are not supported ('{tok.text}')")
             elif tok.kind == "ID" and tok.text in _OTHER_KEYWORDS:
                 raise ParseError(tok.line, f"keyword '{tok.text}' is not supported")
-            elif tok.text in _TYPES:
-                ops.append(self._read_decl(handler))
             elif tok.kind == "ID" and tok.text in REGISTERS:
                 ops.append(self._assign(handler))
             else:
@@ -240,6 +284,8 @@ class _Parser:
             raise ParseError(type_tok.line, f"expected a variable name after '{type_tok.text}'")
         self._next()
         self._expect("=", type_tok.line)
+        if self._peek_text() == "*":
+            return self._alias_read(type_tok.line, handler)
         reg_tok = self._peek()
         if reg_tok is not None and reg_tok.kind == "ID" and reg_tok.text not in REGISTERS:
             raise SymbolError(reg_tok.line, f"unknown name '{reg_tok.text}'")
@@ -253,27 +299,116 @@ class _Parser:
         self._next()
         return Operation(KIND_READ, reg_tok.text, 0, "", type_tok.line, handler)
 
+    def _is_alias_at(self, offset):
+        tok = self._peek(offset)
+        return tok is not None and tok.kind == "ID" and tok.text in self._aliases
+
+    def _decl(self, handler):
+        """Parse a declaration. Returns an Operation for a local read, or None for a pointer alias."""
+        first = self._peek()
+        volatile = first.text == "volatile"
+        offset = 1 if volatile else 0
+        star = self._peek(offset + 1)
+        if star is not None and star.text == "*":
+            self._alias_decl(first.line, volatile, offset)
+            return None
+        if volatile:
+            raise ParseError(
+                first.line, "volatile is supported only on peripheral pointer declarations"
+            )
+        return self._read_decl(handler)
+
+    def _alias_decl(self, line, volatile, offset):
+        """Parse `[volatile] uintN_t *NAME = (uintN_t *)ADDR;` where ADDR is a register address."""
+        for _ in range(offset):
+            self._next()
+        type_tok = self._next()
+        if type_tok.text not in _ALIAS_TYPES:
+            raise ParseError(
+                type_tok.line,
+                f"pointer type '{type_tok.text}' is not supported, use uint8_t or uint32_t",
+            )
+        self._expect("*", type_tok.line)
+        name = self._peek()
+        if name is None or name.kind != "ID":
+            raise ParseError(type_tok.line, "expected a pointer name after '*'")
+        if name.text in self._aliases or name.text in REGISTERS:
+            raise ParseError(name.line, f"name '{name.text}' is already in use")
+        self._next()
+        self._expect("=", type_tok.line)
+        self._expect("(", type_tok.line)
+        if self._peek_text() == "volatile":
+            self._next()
+        cast_type = self._peek()
+        if cast_type is None or cast_type.text not in _ALIAS_TYPES:
+            raise ParseError(type_tok.line, "a peripheral pointer must be cast to uint8_t * or uint32_t *")
+        self._next()
+        self._expect("*", type_tok.line)
+        self._expect(")", type_tok.line)
+        addr = self._peek()
+        if addr is None or addr.kind != "NUM":
+            raise ParseError(
+                type_tok.line,
+                "a peripheral pointer must be initialized with a cast of a register address, "
+                "for example (uint32_t *)0x40001004",
+            )
+        self._next()
+        value = _num_value(addr)
+        try:
+            reg = addr_to_name(value)
+        except KeyError:
+            raise SymbolError(addr.line, f"address 0x{value:08X} is not a register") from None
+        if reg == "UART_RDR":
+            raise ParseError(
+                type_tok.line,
+                "pointer aliases to UART_RDR are not supported, because it is read-to-clear",
+            )
+        self._expect(";", type_tok.line)
+        self._aliases[name.text] = (reg, volatile)
+
+    def _alias_read(self, line, handler):
+        """Parse the initializer `*ALIAS;` of a local declaration."""
+        star = self._next()
+        alias = self._peek()
+        if alias is None or alias.kind != "ID" or alias.text not in self._aliases:
+            raise ParseError(star.line, "pointer arithmetic and dereference are not supported ('*')")
+        self._next()
+        if self._peek_text() != ";":
+            raise ParseError(line, "a local may only be initialized from a plain register read")
+        self._next()
+        reg, volatile = self._aliases[alias.text]
+        return Operation(KIND_READ, reg, 0, "", line, handler, alias.text, volatile)
+
+    def _alias_assign(self, handler):
+        """Parse `*ALIAS = ...;`, `*ALIAS |= ...;` or `*ALIAS &= ...;` for a declared alias."""
+        star = self._next()
+        alias = self._next()
+        reg, volatile = self._aliases[alias.text]
+        return self._assignment(star.line, reg, handler, alias.text, volatile)
+
     def _assign(self, handler):
         reg_tok = self._next()
-        reg = reg_tok.text
+        return self._assignment(reg_tok.line, reg_tok.text, handler, "", True)
+
+    def _assignment(self, line, reg, handler, via, volatile):
         op_tok = self._peek()
         if op_tok is None or op_tok.text not in ("=", "|=", "&="):
             found = "end of snippet" if op_tok is None else f"'{op_tok.text}'"
-            raise ParseError(
-                reg_tok.line, f"expected '=', '|=' or '&=' after {reg}, found {found}"
-            )
+            raise ParseError(line, f"expected '=', '|=' or '&=' after {reg}, found {found}")
         if reg == "UART_RDR":
             raise ParseError(
-                reg_tok.line, "UART_RDR is read-to-clear and cannot be written in this subset"
+                line, "UART_RDR is read-to-clear and cannot be written in this subset"
             )
+        if reg == "UART_LOCK" and op_tok.text != "=":
+            raise ParseError(line, "UART_LOCK takes only a plain assignment of the unlock key")
         self._next()
         value = self._expr(reg)
-        self._expect(";", reg_tok.line)
+        self._expect(";", line)
         if op_tok.text == "=":
-            return Operation(KIND_WRITE, reg, value, "", reg_tok.line, handler)
+            return Operation(KIND_WRITE, reg, value, "", line, handler, via, volatile)
         if op_tok.text == "|=":
-            return Operation(KIND_RMW, reg, value, MODE_SET, reg_tok.line, handler)
-        return Operation(KIND_RMW, reg, (~value) & MASK32, MODE_CLR, reg_tok.line, handler)
+            return Operation(KIND_RMW, reg, value, MODE_SET, line, handler, via, volatile)
+        return Operation(KIND_RMW, reg, (~value) & MASK32, MODE_CLR, line, handler, via, volatile)
 
     def _expr(self, reg):
         value = self._and_expr(reg)
@@ -383,7 +518,22 @@ def _reject_message(code):
             "a register read must be declared as uint8_t or uint32_t, "
             "for example uint8_t d = UART_RDR;"
         )
+    if re.search(r"\bUART_LOCK\b", code):
+        return "UART_LOCK accepts only the unlock key, written as UART_LOCK = 0xA5U;"
+    if re.search(r"\bUART_CTRL\b", code):
+        return "UART_CTRL accepts only UART_CTRL = (1U << ENABLE); after UART_LOCK = 0xA5U;"
     return "statement does not match an accepted form"
+
+
+def _names_on_line(code):
+    """Return the register names a line names, by name or by a register address literal."""
+    names = [m.group(1) for m in REG_NAME.finditer(code)]
+    for m in ADDR_LITERAL.finditer(code):
+        try:
+            names.append(addr_to_name(int(m.group(0), 16)))
+        except KeyError:
+            pass
+    return names
 
 
 def _scan_lines(lines):
@@ -391,7 +541,7 @@ def _scan_lines(lines):
     open_line = 0
     has_handler = False
     errors = []
-    first_reg = None
+    used = set()
     both_reported = False
     for n, raw in enumerate(lines, start=1):
         code = _strip_comments(raw).strip()
@@ -401,11 +551,9 @@ def _scan_lines(lines):
             errors.append((n, BLOCK_COMMENT))
             continue
         if inside:
-            for m in REG_NAME.finditer(code):
-                name = m.group(1)
-                if first_reg is None:
-                    first_reg = name
-                elif name != first_reg and not both_reported:
+            for name in _names_on_line(code):
+                used.add(name)
+                if not both_reported and not any(used <= s for s in ALLOWED_REGISTER_SETS):
                     errors.append((n, BOTH_REGISTERS))
                     both_reported = True
         if HANDLER_EMPTY.fullmatch(code):
@@ -433,7 +581,11 @@ def _scan_lines(lines):
         if not inside:
             errors.append((n, OUTSIDE))
             continue
-        if any(p.fullmatch(code) for p in (FORM_ASSIGN, FORM_OR, FORM_AND, FORM_DECL)):
+        accepted = (
+            FORM_ASSIGN, FORM_OR, FORM_AND, FORM_DECL, FORM_LOCK_KEY, FORM_CTRL_SET,
+            FORM_ALIAS_DECL, FORM_ALIAS_READ, FORM_ALIAS_ASSIGN, FORM_ALIAS_OR, FORM_ALIAS_AND,
+        )
+        if any(p.fullmatch(code) for p in accepted):
             continue
         errors.append((n, _reject_message(code)))
     if inside:

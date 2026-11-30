@@ -10,8 +10,11 @@ import sys
 
 from engine.bus_driver import BusDriver
 from engine.c_parser import parse
-from engine.detector import detect_rdr_double_reads, detect_violations
-from engine.regmap import ISR_ADDR, RDR_ADDR
+from engine.detector import (
+    detect_lock_violations, detect_rdr_double_reads, detect_stale_reads, detect_violations,
+)
+from engine.intended_model import lock_window_before, reused_reads
+from engine.regmap import CTRL_ADDR, ISR_ADDR, LOCK_ADDR, RDR_ADDR
 from engine.report import reports_to_json
 from engine.replayed_state import isr_replayed_state, rdr_replayed_state
 from engine.snippets import (
@@ -209,11 +212,99 @@ async def run_c_rdr_source(dut, source, seed=None, trace=None, post_probe=None, 
     return reports, reports_to_json(reports)
 
 
+# Hardware event for replays that use pointer aliases. PARITY_ERR (bit 2) is set on the edge right
+# after the first read of the replay. A volatile read sees it, and a reused read does not.
+ALIAS_EVENT = 0b0100
+
+_ADDR_BY_REG = {"UART_ISR": ISR_ADDR, "UART_CTRL": CTRL_ADDR, "UART_LOCK": LOCK_ADDR}
+
+
+async def run_c_multi_source(dut, source, trace=None):
+    """Replay a snippet on UART_ISR, UART_LOCK, UART_CTRL, or pointer aliases to them.
+    Returns (reports, json_text). The clock must already be running.
+
+    Operations run in program order on a quiet bus, with no noise.
+    - WRITE and RMW: pre is the value read just before the write, and actual is the value
+      read just after the commit edge. UART_ISR writes go to detect_violations. UART_CTRL
+      writes go to detect_lock_violations, with the unlock window from lock_window_before.
+    - READ through a non-volatile alias that reused_reads marks: the bus is not used. The
+      program value is the earlier loaded value, and the fresh value comes from bus.peek,
+      which has no side effects. The pair goes to detect_stale_reads.
+    - Every other READ: a bus read. A non-volatile alias read stores its value for reuse.
+    A snippet that uses a pointer alias gets one hardware event, ALIAS_EVENT, driven for one
+    edge right after its first READ.
+
+    If trace is a dict, it is filled with "hw_log", "ops" and "replayed_state", and the
+    replayed state is None for these snippets.
+    """
+    unknown = sorted({op.reg for op in parse(source)} - set(_ADDR_BY_REG))
+    if unknown:
+        raise ValueError(f"this replay supports {sorted(_ADDR_BY_REG)}, got {unknown}")
+    bus = BusDriver(dut)
+    await bus.reset()
+    ops = parse(source)
+    reuse = reused_reads(ops)
+    stimulus_pending = any(op.via for op in ops)
+    reports = []
+    ops_trace = []
+    loaded = {}
+    handler = None
+    for index, op in enumerate(ops):
+        if op.handler != handler:
+            loaded = {}
+            handler = op.handler
+        addr = _ADDR_BY_REG[op.reg]
+        if op.kind == "READ":
+            if index in reuse:
+                cached = loaded[op.reg]
+                fresh = await bus.peek(addr)
+                reports.extend(detect_stale_reads([(op, cached, fresh, bus.cycle)]))
+            else:
+                value, _ = await bus.read(addr)
+                if op.via and not op.volatile:
+                    loaded[op.reg] = value
+            if stimulus_pending:
+                dut.hw_set.value = ALIAS_EVENT
+                await bus.idle(1)
+                dut.hw_set.value = 0
+                stimulus_pending = False
+            continue
+        window_open = lock_window_before(ops, index)
+        pre, _ = await bus.read(addr)
+        if op.kind == "WRITE":
+            cycle = await bus.write(addr, op.mask)
+        else:
+            pre, _, cycle = await bus.rmw(addr, op.mask, op.mode)
+        actual, _ = await bus.read(addr)
+        loaded.pop(op.reg, None)
+        if op.reg == "UART_ISR":
+            reports.extend(detect_violations(op, pre=pre, actual=actual, cycle=cycle))
+        elif op.reg == "UART_CTRL":
+            reports.extend(detect_lock_violations(op, pre, actual, cycle, window_open))
+        ops_trace.append(
+            {
+                "kind": op.kind,
+                "reg": op.reg,
+                "mask": op.mask,
+                "mode": op.mode,
+                "c_line": op.c_line,
+                "pre": pre,
+                "actual": actual,
+                "cycle": cycle,
+            }
+        )
+    if trace is not None:
+        trace["hw_log"] = list(bus.hw_log)
+        trace["ops"] = ops_trace
+        trace["replayed_state"] = None
+    return reports, reports_to_json(reports)
+
+
 USAGE = """usage: python3 -m engine.demo [run]
 
 With no argument, this message is printed and the simulator is not started.
 
-run: replays the four demo snippets on the uart_ctrl RTL through cocotb, then prints
+run: replays the demo snippets on the uart_ctrl RTL through cocotb, then prints
 each snippet's name, C source and JSON report. Run it from the repo root with the
 venv active. It needs Icarus Verilog and cocotb 2.x. Any other argument prints this
 message to stderr and exits with status 2.

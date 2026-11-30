@@ -1,5 +1,5 @@
 {
-  "created_utc": "2026-11-20T09:14:17Z",
+  "created_utc": "2026-11-30T09:11:56Z",
   "records": [
     {
       "name": "ISR_RMW_SNIPPET",
@@ -40,6 +40,30 @@
         "pre": 165,
         "post": 0
       }
+    },
+    {
+      "name": "LOCK_MISSING_UNLOCK_SNIPPET",
+      "source": "void uart_enable(void) {\n    UART_CTRL = (1U << ENABLE);\n}\n",
+      "report": "[\n  {\n    \"register\": \"UART_CTRL\",\n    \"bit\": 0,\n    \"intended\": 1,\n    \"actual\": 0,\n    \"cycle\": 2,\n    \"c_line\": 2\n  }\n]",
+      "replayed_state": null
+    },
+    {
+      "name": "LOCK_UNLOCK_SNIPPET",
+      "source": "void uart_enable_unlocked(void) {\n    UART_LOCK = 0xA5U;\n    UART_CTRL = (1U << ENABLE);\n}\n",
+      "report": "[]",
+      "replayed_state": null
+    },
+    {
+      "name": "VOLATILE_STALE_READ_SNIPPET",
+      "source": "void uart_isr_stale(void) {\n    uint32_t *isr = (uint32_t *)0x40001004;\n    uint32_t first = *isr;\n    uint32_t second = *isr;\n}\n",
+      "report": "[\n  {\n    \"register\": \"UART_ISR\",\n    \"bit\": 2,\n    \"intended\": 1,\n    \"actual\": 0,\n    \"cycle\": 2,\n    \"c_line\": 4\n  }\n]",
+      "replayed_state": null
+    },
+    {
+      "name": "VOLATILE_READ_SNIPPET",
+      "source": "void uart_isr_fresh(void) {\n    volatile uint32_t *isr = (volatile uint32_t *)0x40001004;\n    uint32_t first = *isr;\n    uint32_t second = *isr;\n}\n",
+      "report": "[]",
+      "replayed_state": null
     }
   ]
 }

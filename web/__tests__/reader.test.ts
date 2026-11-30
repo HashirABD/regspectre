@@ -13,6 +13,10 @@ const DEMO_ORDER = [
   "ISR_DIRECT_SNIPPET",
   "RDR_DOUBLE_READ_SNIPPET",
   "RDR_SINGLE_READ_SNIPPET",
+  "LOCK_MISSING_UNLOCK_SNIPPET",
+  "LOCK_UNLOCK_SNIPPET",
+  "VOLATILE_STALE_READ_SNIPPET",
+  "VOLATILE_READ_SNIPPET",
 ];
 
 const SOURCE_TEXT = "int main(void) {}";
@@ -162,7 +166,7 @@ describe("parseSnapshot", () => {
 });
 
 describe("parseSnippetList", () => {
-  it("accepts four snippets in DEMO order", () => {
+  it("accepts all eight snippets in DEMO order", () => {
     expect(parseSnippetList(JSON.stringify(snippetList()))).toStrictEqual({
       ok: true,
       value: snippetList(),

@@ -8,6 +8,7 @@ For an operation that names bit mask M and writes value W:
 - Bits outside M keep their pre value.
 - Bits inside M of type W1C: 0 if W has the bit set, else pre (write-0 is a no-op).
 - Bits inside M of type RO or RTC: pre. Writes to these bits have no effect.
+- Bits inside M of type RW: the written bit W. This is UART_CTRL ENABLE.
 
 Direct assignment (WRITE): M is the written value, so W = M.
 RMW SET (|=): W = pre | M.
@@ -17,10 +18,11 @@ because the firmware read is meant to consume them. Other bits keep pre.
 """
 
 from engine.c_parser import KIND_READ, KIND_RMW, KIND_WRITE, MODE_CLR, MODE_SET
-from engine.regmap import REGISTERS, bit_type
+from engine.regmap import REGISTERS, UNLOCK_KEY, bit_type
 
 W1C = "W1C"
 RTC = "RTC"
+RW = "RW"
 
 
 def _written_value(op, pre, full):
@@ -51,6 +53,50 @@ def intended_state(op, pre):
     named = op.mask & full
     result = pre
     for i in range(width):
-        if (named >> i) & 1 and bit_type(op.reg, i) == W1C and (written >> i) & 1:
+        if not (named >> i) & 1:
+            continue
+        kind = bit_type(op.reg, i)
+        if kind == W1C and (written >> i) & 1:
             result &= ~(1 << i)
+        elif kind == RW:
+            result = (result & ~(1 << i)) | (written & (1 << i))
     return result
+
+
+def lock_window_before(ops, index):
+    """Return True when the UART_LOCK unlock window is open just before ops[index].
+
+    A WRITE of the unlock key to UART_LOCK opens the window. The next write of any kind
+    closes it. Reads do not change it. Mirrors rtl/uart_ctrl.sv.
+    """
+    is_open = False
+    for op in ops[:index]:
+        if op.kind == KIND_READ:
+            continue
+        is_open = op.kind == KIND_WRITE and op.reg == "UART_LOCK" and (op.mask & 0xFF) == UNLOCK_KEY
+    return is_open
+
+
+def reused_reads(ops):
+    """Return the indexes of READ operations that a C compiler may serve from an earlier read.
+
+    A READ through a non-volatile pointer alias reuses the value of an earlier read of the same
+    register in the same handler, if no write to that register came between them. A volatile
+    alias read and a direct register name read always reach the bus. A new handler clears the reuse.
+    """
+    reused = set()
+    loaded = set()
+    handler = None
+    for index, op in enumerate(ops):
+        if op.handler != handler:
+            loaded = set()
+            handler = op.handler
+        if op.kind == KIND_READ:
+            if op.via and not op.volatile:
+                if op.reg in loaded:
+                    reused.add(index)
+                else:
+                    loaded.add(op.reg)
+        else:
+            loaded.discard(op.reg)
+    return reused

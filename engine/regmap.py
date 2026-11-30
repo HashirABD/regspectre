@@ -17,6 +17,15 @@ REGISTERS = load_rdl_file(RDL_PATH, base_addr=UART_BASE_ADDR)
 
 ISR_ADDR = REGISTERS["UART_ISR"]["addr"]
 RDR_ADDR = REGISTERS["UART_RDR"]["addr"]
+LOCK_ADDR = REGISTERS["UART_LOCK"]["addr"]
+CTRL_ADDR = REGISTERS["UART_CTRL"]["addr"]
+
+# A bus write to UART_LOCK with this value (bits 7:0) opens the unlock window. The window covers
+# the next bus write only. Any other bus write closes it. Mirrors rtl/uart_ctrl.sv.
+UNLOCK_KEY = 0xA5
+
+# Registers that take a write only inside the unlock window, mapped to the register that holds the key.
+PROTECTED_REGISTERS = {"UART_CTRL": "UART_LOCK"}
 
 
 def addr_to_name(addr):

@@ -1,4 +1,4 @@
-import type { DemoSnippet, Register, Replayed, Result, Snapshot, SnapshotRecord, Violation } from "./types";
+import type { DemoSnippet, Register, ReportRegister, Replayed, Result, Snapshot, SnapshotRecord, Violation } from "./types";
 
 // Demo_Snippet names in DEMO order. Snippet lists and Snapshot records must use this order.
 export const DEMO_NAMES: readonly string[] = [
@@ -6,10 +6,15 @@ export const DEMO_NAMES: readonly string[] = [
   "ISR_DIRECT_SNIPPET",
   "RDR_DOUBLE_READ_SNIPPET",
   "RDR_SINGLE_READ_SNIPPET",
+  "LOCK_MISSING_UNLOCK_SNIPPET",
+  "LOCK_UNLOCK_SNIPPET",
+  "VOLATILE_STALE_READ_SNIPPET",
+  "VOLATILE_READ_SNIPPET",
 ];
 
 const ISR_WIDTH = 4;
 const RDR_WIDTH = 8;
+const CTRL_WIDTH = 1;
 const MAX_MESSAGE_CHARS = 500;
 const CREATED_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -66,8 +71,15 @@ function isRegister(value: unknown): value is Register {
   return value === "UART_ISR" || value === "UART_RDR";
 }
 
-function widthOf(register: Register): number {
-  return register === "UART_ISR" ? ISR_WIDTH : RDR_WIDTH;
+function isReportRegister(value: unknown): value is ReportRegister {
+  return value === "UART_ISR" || value === "UART_RDR" || value === "UART_CTRL";
+}
+
+function widthOf(register: ReportRegister): number {
+  if (register === "UART_ISR") {
+    return ISR_WIDTH;
+  }
+  return register === "UART_CTRL" ? CTRL_WIDTH : RDR_WIDTH;
 }
 
 // Backend text is shown as plain text only. Newlines become spaces, and the text is cut to 500 characters.
@@ -83,7 +95,7 @@ function parseViolation(value: unknown): Violation | null {
     return null;
   }
   const { register, bit, intended, actual, cycle } = value;
-  if (!isRegister(register)) {
+  if (!isReportRegister(register)) {
     return null;
   }
   if (!isInteger(bit, 0, widthOf(register) - 1)) {

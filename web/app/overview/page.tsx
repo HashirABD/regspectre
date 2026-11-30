@@ -51,6 +51,26 @@ export default function OverviewPage() {
               RDR_DOUBLE_READ_SNIPPET, control: RDR_SINGLE_READ_SNIPPET
             </p>
           </article>
+          <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Protected register written without unlock</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              UART_CTRL accepts a write only in the window that the unlock key opens on UART_LOCK. A write made
+              without the key is lost, and the report shows the bit that stayed clear.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              LOCK_MISSING_UNLOCK_SNIPPET, control: LOCK_UNLOCK_SNIPPET
+            </p>
+          </article>
+          <article style={CARD_STYLE}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Missing volatile on a peripheral pointer</h2>
+            <p style={{ color: "var(--text-muted)" }}>
+              A pointer to UART_ISR without volatile lets the compiler reuse the first read. A bit that hardware sets
+              between the two reads is then missed.
+            </p>
+            <p className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              VOLATILE_STALE_READ_SNIPPET, control: VOLATILE_READ_SNIPPET
+            </p>
+          </article>
         </section>
       </main>
     </div>

@@ -29,6 +29,16 @@ LEGACY_REGISTERS = {
         "width": 8,
         "bits": {i: (f"RDR[{i}]", "RTC") for i in range(8)},
     },
+    "UART_LOCK": {
+        "addr": 0x4000100C,
+        "width": 1,
+        "bits": {0: ("UNLOCKED", "RO")},
+    },
+    "UART_CTRL": {
+        "addr": 0x40001010,
+        "width": 1,
+        "bits": {0: ("ENABLE", "RW")},
+    },
 }
 
 

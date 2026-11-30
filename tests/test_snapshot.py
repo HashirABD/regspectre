@@ -18,12 +18,16 @@ RECORD_KEYS = ["name", "source", "report", "replayed_state"]
 
 
 def _valid_records():
-    """Four records in DEMO_SNIPPET_NAMES order, with two null states, one UART_ISR state and one UART_RDR state."""
+    """Eight records in DEMO_SNIPPET_NAMES order. Record 0 has a UART_ISR state, record 3 a UART_RDR state, the rest null."""
     states = [
         {"register": "UART_ISR", "pre": 9, "post": 0},
         None,
         None,
         {"register": "UART_RDR", "pre": 65, "post": 0},
+        None,
+        None,
+        None,
+        None,
     ]
     return [
         {"name": name, "source": "void h(void) {}\n", "report": "[]", "replayed_state": state}
