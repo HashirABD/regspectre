@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Verify RTL and Engine on Save",
+      "trigger": "PostFileSave",
+      "action": {
+        "type": "command",
+        "command": "wsl --cd /home/hashir/regspectre /home/hashir/.venv/bin/pytest -q tests/"
+      },
+      "description": "Runs deterministic pytest suite whenever an rtl/*.sv or engine/*.py file is saved.",
+      "matcher": "(rtl|engine)[/\\\\].*\\.(sv|py)$",
+      "enabled": true
+    }
+  ]
+}
