@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "regspectre-verify": {
+      "command": "wsl.exe",
+      "args": [
+        "--cd",
+        "/home/hashir/regspectre",
+        "/home/hashir/.venv/bin/python",
+        "/home/hashir/regspectre/.kiro/mcp/verify_server.py"
+      ],
+      "disabled": false,
+      "autoApprove": [
+        "list_demo_snippets",
+        "get_register_map",
+        "verify_c_snippet"
+      ]
+    }
+  }
+}
