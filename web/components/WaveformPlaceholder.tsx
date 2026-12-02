@@ -41,6 +41,14 @@ function timelinePills(register: Register, shown: Shown): Pill[] {
   return pills;
 }
 
+// Message for an empty timeline. If the snippet ran but replayed the other register, say so.
+function emptyMessage(register: Register, shown: Shown): string {
+  if ((shown.kind === "live" || shown.kind === "recorded") && shown.replayed !== null && shown.replayed.register !== register) {
+    return register + " was not replayed by this snippet. Select " + shown.replayed.register + " to see its accesses.";
+  }
+  return "Run a snippet to see its register accesses.";
+}
+
 // The dock is fixed at 200px by StudioPage. The disclaimer appears once, above the timeline.
 export function WaveformPlaceholder(props: { register: Register; shown: Shown }) {
   const pills = timelinePills(props.register, props.shown);
@@ -48,7 +56,7 @@ export function WaveformPlaceholder(props: { register: Register; shown: Shown })
     <div aria-label="Waveform" className="waveform-dock">
       <p className="waveform-note">{WAVEFORM_PLACEHOLDER}</p>
       {pills.length === 0 ? (
-        <p className="timeline-empty">Run a snippet to see its register accesses.</p>
+        <p className="timeline-empty">{emptyMessage(props.register, props.shown)}</p>
       ) : (
         <ol className="timeline" aria-label="Register access timeline">
           {pills.map((pill, n) => [
