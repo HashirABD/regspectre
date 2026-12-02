@@ -203,3 +203,12 @@ button:disabled {
     scroll-behavior: auto !important;
   }
 }
+
+/* Code ligatures off: |= &= == != -> must render as separate characters so the caret stays aligned. */
+code,
+pre,
+.mono,
+textarea {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
