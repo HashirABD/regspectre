@@ -5,6 +5,7 @@ It imports no LLM client and no network client library. It never writes the
 Snapshot, and it runs simulations only through engine.sim_runner.
 """
 
+import os
 import threading
 
 from fastapi import FastAPI, Request
@@ -31,7 +32,8 @@ from engine.snippets import DEMO_SOURCES
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"]
+    + [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
     allow_credentials=False,

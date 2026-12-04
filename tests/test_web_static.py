@@ -131,7 +131,7 @@ def test_backend_url_is_the_local_address():
     config = WEB_DIR / "lib" / "config.ts"
     assert config.is_file(), f"missing {config}"
     lines = config.read_text(encoding="utf-8").split("\n")
-    assert 'export const BACKEND_URL = "http://127.0.0.1:8000";' in lines
+    assert 'export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:8000";' in lines
 
 
 def test_no_eval_new_function_or_inner_html():
