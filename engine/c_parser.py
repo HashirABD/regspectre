@@ -194,6 +194,8 @@ def _is_unsupported(tok):
 
 
 def _unexpected(tok):
+    if tok.text in ("[", "]"):
+        return ParseError(tok.line, "arrays are not supported")
     if tok.text in _POINTER_TOKENS:
         return ParseError(
             tok.line, f"pointer arithmetic and dereference are not supported ('{tok.text}')"
