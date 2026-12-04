@@ -1,0 +1,8 @@
+.git
+web/node_modules
+web/.next
+__pycache__
+.pytest_cache
+.hypothesis
+tests/sim_build
+tests/.sim.lock
