@@ -8,6 +8,8 @@ RegSpectre is a hardware-firmware co-verification tool. It replays the register 
 
 Built solo by Hashir Abdullah with Kiro for Kiroween 2026.
 
+**Live demo:** https://regspectre.vercel.app (the free backend sleeps when idle, so the first load can take about 1 minute)
+
 ## Studio screenshot
 
 ![RegSpectre Studio showing UART_ISR bit 3 OVERRUN_ERR violation](docs/studio_screenshot.png)
