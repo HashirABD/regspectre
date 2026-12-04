@@ -90,3 +90,6 @@ Open `http://127.0.0.1:3000`. The Studio reaches the Backend only at `http://127
 - `docs/KIRO_LOG.md`: the build log.
 - `docs/DEMO_SCRIPT.md`: the 2.5 to 3 minute demo video script.
 - `.kiro/specs/studio_ui/`: the requirements, design and tasks for the Studio.
+- `.kiro/hooks/verify-rtl-and-engine-on-save.json`: a Kiro PostFileSave hook that runs the pytest suite whenever an RTL or engine file is saved.
+- `.kiro/mcp/verify_server.py`: a stdio MCP server, registered in `.kiro/settings/mcp.json`, that lets Kiro run deterministic RTL verification.
+- `.kiro/steering/`: the steering rules for MMIO and RegSpectre.
