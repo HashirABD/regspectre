@@ -72,6 +72,7 @@ In `web/`, `npm test` runs the Vitest suite.
 ## Run locally
 
 Prerequisites: Python 3 with cocotb 2.x, Hypothesis and pytest; Icarus Verilog; Node.js 22. Install the Backend packages with `pip install -r backend/requirements.txt`, and the Studio packages with `npm install` in `web/`.
+On Windows, use WSL with Ubuntu and run every command below inside it. Create a virtual environment once with `python3 -m venv ~/.venv`, and activate it in each new terminal with `source ~/.venv/bin/activate` before running `pip`, `pytest` or `uvicorn`.
 
 To regenerate the recorded demo output, run `python3 -m engine.demo run`. It replays every demo snippet and writes `web/public/demo_snapshot.json`.
 
