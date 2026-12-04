@@ -25,13 +25,13 @@ Every check in `engine/` is deterministic Python. No LLM call decides whether a 
 
 ## Full verification scope
 
-All four core bug classes (Tier 1 and Tier 2), write-only/reserved bit misuse, DMA/watchdog sequence checks, and SystemRDL inspection are implemented and verified across 17 demo snippets (each buggy snippet paired with a safe negative control):
+All 8 bug classes (including write-only/reserved bit misuse and DMA/watchdog sequence checks) and SystemRDL inspection are implemented
 
 1. **[Tier 1] W1C Read-Modify-Write (RMW) neighbor wipeout** on `UART_ISR`. `ISR_RMW_SNIPPET` (`UART_ISR |= (1U << TX_DONE);`) is the buggy form. Its negative control is `ISR_DIRECT_SNIPPET` (`UART_ISR = (1U << TX_DONE);`). A read-modify-write writes back the other pending bits as 1, which clears them in a write-one-to-clear register.
 2. **[Tier 1] Read-to-Clear (RTC) destructive double-read** on `UART_RDR`. `RDR_DOUBLE_READ_SNIPPET` reads `UART_RDR` twice, and the second read sees the cleared value. Its negative control is `RDR_SINGLE_READ_SNIPPET`, which reads once.
 3. **[Tier 2] Missing unlock on a protected register** on `UART_CTRL`. `LOCK_MISSING_UNLOCK_SNIPPET` writes `UART_CTRL` with no unlock key before it, so the write is lost. Its negative control is `LOCK_UNLOCK_SNIPPET`, which writes `UART_LOCK = 0xA5U;` first. The key opens a window that covers the next bus write only.
 4. **[Tier 2] Missing volatile on a peripheral pointer** on `UART_ISR`. `VOLATILE_STALE_READ_SNIPPET` reads through a pointer with no `volatile`, and the compiler may reuse the first value, so a bit that hardware sets between the reads is missed. Its negative control is `VOLATILE_READ_SNIPPET`, which declares the pointer `volatile`.
-5. **Write-Only (`WO`) and Reserved (`RSVD`) bit misuse** on `UART_CMD`. `WO_READ_SNIPPET` and `WO_RMW_SNIPPET` catch reading or read-modify-writing a write-only command bit (`FLUSH`), while `RSVD_WRITE_ONE_SNIPPET` flags writing `1` to reserved bits `[7:1]` (paired with `RSVD_WRITE_ZERO_SNIPPET`).
+5. **Write-Only (`WO`) and Reserved (`RSVD`) bit misuse** on `UART_CMD`. `WO_READ_SNIPPET` and `WO_READ_BACK_SNIPPET` catches reading back a write-only command bit (`FLUSH`), while `WO_RMW_SNIPPET` is a safe control, while `RSVD_WRITE_ONE_SNIPPET` flags writing `1` to reserved bits `[7:1]` (paired with `RSVD_WRITE_ZERO_SNIPPET`).
 
 A replay covers one snippet on the `uart_ctrl` block. It does not simulate a whole chip, and a clean result does not prove that the UART is correct.
 
