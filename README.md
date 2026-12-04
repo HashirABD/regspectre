@@ -19,7 +19,7 @@ Built solo by Hashir Abdullah with Kiro for Kiroween 2026.
 - `engine/bus_driver.py` drives the RTL bus through cocotb.
 - `engine/detector.py` compares intended and actual register state.
 - `backend/` is a local FastAPI service on 127.0.0.1 that runs the engine and serves the register-map API.
-- `web/` is the Studio (Next.js). It shows the engine's reports and holds no verification logic.
+- `web/` is the Studio (Next.js). It shows the engine's reports and holds no verification logic. The pages are `/` (Studio), `/overview` (a landing page that explains the bug classes and links to the Studio) and `/regmap` (the register map).
 
 Every check in `engine/` is deterministic Python. No LLM call decides whether a bug exists.
 
