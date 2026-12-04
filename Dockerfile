@@ -1,7 +1,7 @@
 FROM python:3.14-slim-trixie
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends iverilog make \
+   && apt-get install -y --no-install-recommends iverilog make g++ \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir cocotb==2.1.0 fastapi uvicorn httpx
