@@ -39,7 +39,7 @@ const mainStyle: CSSProperties = {
   gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
   gap: 16,
   padding: "0 16px 16px",
-  height: "max(100vh, 900px)",
+  height: "max(100vh, 760px)",
   boxSizing: "border-box",
   overflow: "hidden",
 };
