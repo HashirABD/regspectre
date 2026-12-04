@@ -84,7 +84,7 @@ Start the Studio in a second terminal:
 
 cd web && npm test && npm run build && npm run start -- -H 127.0.0.1 -p 3000
 
-Open `http://127.0.0.1:3000`. The Studio reaches the Backend only at `http://127.0.0.1:8000`. The register map page is at `/regmap`.
+Open `http://127.0.0.1:3000`. By default the Studio reaches the Backend at `http://127.0.0.1:8000`; set `NEXT_PUBLIC_BACKEND_URL` before `npm run build` to point it elsewhere (it is baked in at build time). To let a deployed Studio call the Backend, set `CORS_ORIGINS` on the Backend to a comma-separated list of the extra allowed origins. The register map page is at `/regmap`.
 
 ## Project files
 
