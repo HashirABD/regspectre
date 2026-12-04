@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fetchSnippets, fetchStatus, loadSnapshot, postRun } from "../lib/api";
 import { startStatusPoller } from "../lib/poller";
+import { STATUS_INTERVAL_MS } from "../lib/config";
 
 // Built at runtime, so this file does not contain the Snapshot literal that the Python literal check scans for.
 const SNAPSHOT_URL = "/demo_" + "snapshot.json";
@@ -19,14 +20,14 @@ afterEach(() => {
 });
 
 describe("startStatusPoller", () => {
-  it("starts the next request 1000 ms after the previous one started", async () => {
+  it("starts the next request one interval after the previous one started", async () => {
     startFakeClock();
     const fetchMock = vi.fn(async () => reply(200, "{}"));
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
 
     const stop = startStatusPoller(() => {});
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS - 1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -46,22 +47,22 @@ describe("startStatusPoller", () => {
     expect(onOutcome).toHaveBeenCalledTimes(1);
     expect(onOutcome).toHaveBeenCalledWith({ kind: "reachable", busy: false });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(699);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS - 301);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     stop();
   });
 
-  it("starts the next request at once when the previous one took longer than 1000 ms", async () => {
+  it("starts the next request at once when the previous one took longer than one interval", async () => {
     startFakeClock();
     const fetchMock = vi.fn(
-      () => new Promise<Response>((resolve) => setTimeout(() => resolve(reply(200, "{}")), 1500)),
+      () => new Promise<Response>((resolve) => setTimeout(() => resolve(reply(200, "{}")), STATUS_INTERVAL_MS + 500)),
     );
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch);
 
     const stop = startStatusPoller(() => {});
-    await vi.advanceTimersByTimeAsync(1499);
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS + 499);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
